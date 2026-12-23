@@ -173,21 +173,24 @@ export function calculateTotalWealth(actor) {
     return (gold.chests || 0) * 1000 + (gold.bags || 0) * 100 + (gold.handfuls || 0) * 10 + (gold.coins || 0);
 }
 
+const DENOMINATIONS = { chests: 1000, bags: 100, handfuls: 10 };
+
 /**
- * Optimizes a coin amount into the fewest denominations (Chests > Bags > Handfuls > Coins).
- * Used by the "smart" currency mode.
- * @param {number} totalCoins - Total coins to optimize
+ * Splits a coin amount into the fewest denominations, largest first. Used by the "smart" currency
+ * mode. A denomination the GM turned off in the system's Homebrew settings gets nothing: the
+ * character sheet does not show it, so gold there would look lost. Coins take whatever is left.
+ * @param {number} totalCoins
  * @returns {{chests: number, bags: number, handfuls: number, coins: number}}
  */
 export function optimizeCurrency(totalCoins) {
-    let remainder = totalCoins;
-    const chests = Math.floor(remainder / 1000);
-    remainder %= 1000;
-    const bags = Math.floor(remainder / 100);
-    remainder %= 100;
-    const handfuls = Math.floor(remainder / 10);
-    remainder %= 10;
-    return { chests, bags, handfuls, coins: remainder };
+    const { currency } = game.settings.get(CONFIG.DH.id, CONFIG.DH.SETTINGS.gameSettings.Homebrew);
+    const gold = {};
+    let coins = totalCoins;
+    for (const [name, value] of Object.entries(DENOMINATIONS)) {
+        gold[name] = currency[name].enabled ? Math.floor(coins / value) : 0;
+        coins -= gold[name] * value;
+    }
+    return { ...gold, coins };
 }
 
 /**
@@ -206,22 +209,7 @@ export function getActorWealth(actor) {
  * @param {Actor} actor - The actor to deduct from
  * @param {number} amount - Amount of coins to deduct
  */
-export async function deductGold(actor, amount) {
-    const currencyMode = game.settings.get(MODULE_ID, "currencyMode");
-    if (currencyMode === "smart") {
-        const currentTotal = calculateTotalWealth(actor);
-        const optimized = optimizeCurrency(currentTotal - amount);
-        await actor.update({
-            "system.gold.chests": optimized.chests,
-            "system.gold.bags": optimized.bags,
-            "system.gold.handfuls": optimized.handfuls,
-            "system.gold.coins": optimized.coins
-        });
-    } else {
-        const current = foundry.utils.getProperty(actor, "system.gold.coins") || 0;
-        await actor.update({ "system.gold.coins": current - amount });
-    }
-}
+export const deductGold = (actor, amount) => addGold(actor, -amount);
 
 /**
  * Adds gold to an actor, respecting the active currency mode.
@@ -229,20 +217,12 @@ export async function deductGold(actor, amount) {
  * @param {number} amount - Amount of coins to add
  */
 export async function addGold(actor, amount) {
-    const currencyMode = game.settings.get(MODULE_ID, "currencyMode");
-    if (currencyMode === "smart") {
-        const currentTotal = calculateTotalWealth(actor);
-        const optimized = optimizeCurrency(currentTotal + amount);
-        await actor.update({
-            "system.gold.chests": optimized.chests,
-            "system.gold.bags": optimized.bags,
-            "system.gold.handfuls": optimized.handfuls,
-            "system.gold.coins": optimized.coins
-        });
-    } else {
-        const current = foundry.utils.getProperty(actor, "system.gold.coins") || 0;
-        await actor.update({ "system.gold.coins": current + amount });
-    }
+    const smart = game.settings.get(MODULE_ID, "currencyMode") === "smart";
+    await actor.update({
+        "system.gold": smart
+            ? optimizeCurrency(calculateTotalWealth(actor) + amount)
+            : { coins: getActorWealth(actor) + amount }
+    });
 }
 
 // --- Chat Helpers ---

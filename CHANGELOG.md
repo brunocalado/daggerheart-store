@@ -14,6 +14,7 @@
 - [Fixed] Answering "No" when asked to cancel a negotiation now keeps its window open. Before, the window closed and the negotiation blocked everyone else.
 - [Fixed] A pending negotiation opens its window again after a reload, for the GM and for the player.
 - [Fixed] Gold no longer appears or disappears when the GM's client is too busy to answer a purchase or a transfer in time.
+- [Fixed] The "smart" currency mode no longer puts gold in denominations turned off in the Daggerheart Homebrew settings, where the character sheet does not show it.
 
 # 0.8.0
 
