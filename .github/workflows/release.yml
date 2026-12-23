@@ -69,7 +69,11 @@ jobs:
           # Files go at the zip root, with no wrapper folder: hosts with their own
           # extractor don't search subfolders for module.json the
           # way Foundry's installer does.
-          zip -r module.zip module.json LICENSE scripts styles templates assets packs -x 'packs/_source/*'
+          # The docs images listed are the ones the READ ME journal shows; the rest of
+          # docs/ is only for GitHub.
+          zip -r module.zip module.json LICENSE scripts styles templates assets packs \
+            docs/{config-user,homebrew,player-list,profiles,system-button,user-without-actor}.webp \
+            -x 'packs/_source/*'
 
       - name: Create GitHub release
         if: steps.check.outputs.new == 'true'

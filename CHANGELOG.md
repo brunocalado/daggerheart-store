@@ -32,6 +32,7 @@
 - [Fixed] Merging an imported configuration no longer adds compendiums that are already in the list, and also merges vendor relationships.
 - [Fixed] Importing a profile with the same name more than once no longer replaces the earlier import.
 - [Fixed] A configuration file with a value of the wrong type no longer breaks the store: that value is skipped and named in a warning.
+- [Fixed] The images in the "READ ME" journal are now included in the download. Before, installed copies showed broken images.
 
 # 0.8.0
 
