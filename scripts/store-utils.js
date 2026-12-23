@@ -248,7 +248,8 @@ export function getChatWhisperRecipients(userId = game.user.id) {
  * @param {Object} options
  * @param {string} options.title - Header text (e.g. "Store Purchase", "Item Sold")
  * @param {string} options.borderColor - Border/header accent color
- * @param {string} options.body - Inner HTML content for the card body
+ * @param {string} options.body - Inner HTML content for the card body. It goes in as it is, so the
+ *   caller escapes the names it puts there.
  * @returns {string} Complete chat card HTML
  */
 export function buildChatCard({ title, borderColor, body }) {

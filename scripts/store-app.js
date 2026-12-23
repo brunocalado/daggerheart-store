@@ -1174,6 +1174,8 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 tooltipTimeout = setTimeout(async () => {
                     document.querySelectorAll(".daggerheart-store-tooltip").forEach(t => t.remove());
 
+                    // References become plain text: nobody can click a link in a tooltip that
+                    // disappears when the mouse moves.
                     let resolvedText = text;
                     const uuidPattern = /@UUID\[([^\]]+)\](?:\{([^}]+)\})?/g;
                     const matches = [...text.matchAll(uuidPattern)];
