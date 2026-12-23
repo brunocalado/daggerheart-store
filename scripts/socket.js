@@ -62,6 +62,9 @@ function registerGMQuery(name, handler) {
 
 // One write at a time. Two requests that both read a number before either writes it would lose one
 // of the two changes.
+// A negotiation runs a sale, and a sale changes gold and stock, each step in its own queue:
+// negotiation, then transaction, then funds or stock. A task that added to its own queue, or to an
+// earlier one, would wait for itself forever.
 const stockQueue = new foundry.utils.Semaphore(1);
 const fundsQueue = new foundry.utils.Semaphore(1);
 
