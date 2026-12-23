@@ -120,16 +120,6 @@ export const EXPORTABLE_SETTINGS = [
     "currencyMode", "chatPrivacy", "chatMessageStyle"
 ];
 
-/** Settings stored as objects (used for merge logic during import) */
-export const OBJECT_SETTINGS = [
-    "allowedTiers", "hiddenCategories", "priceOverrides", "saleItems",
-    "hiddenItems", "blockedSaleItems", "blockedPurchaseItems", "lockedItems",
-    "epicItems", "randomizerSettings"
-];
-
-/** Settings stored as arrays (used for merge logic during import) */
-export const ARRAY_SETTINGS = ["customCompendiums", "customTabCompendiums"];
-
 /** Vendor relationship levels, and whether each raises or lowers prices */
 export const VENDOR_RELATION_LEVELS = [
     { level: -2, label: "Hostile",     direction: "up",   emoji: "\u{1F621}", color: "#e74c3c" },

@@ -6,13 +6,44 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import {
-    MODULE_ID, EXPORTABLE_SETTINGS, OBJECT_SETTINGS, ARRAY_SETTINGS
-} from "./store-constants.js";
-import { readDialogForm, CANCEL_BUTTON } from "./store-utils.js";
+import { MODULE_ID, EXPORTABLE_SETTINGS } from "./store-constants.js";
+import { parseWhole, readDialogForm, CANCEL_BUTTON } from "./store-utils.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
-const { escapeHTML } = foundry.utils;
+const { escapeHTML, getType } = foundry.utils;
+
+/**
+ * The settings in a file, or in one of its profiles, that this store can use. Foundry stores any
+ * value in an object or array setting, and the store would then fail when it reads it.
+ * @param {Object} imported
+ * @param {Set<string>} refused - Receives the names of the settings of the wrong type
+ * @returns {Object}
+ */
+function readSettings(imported, refused) {
+    const settings = {};
+    for (const key of EXPORTABLE_SETTINGS) {
+        const value = imported?.[key];
+        if (value === undefined) continue;
+        if (getType(value) === getType(game.settings.get(MODULE_ID, key))) settings[key] = value;
+        else refused.add(key);
+    }
+    for (const key of ["vendorRelationLevels", "vendorRelationships"]) {
+        if (!settings[key]) continue;
+        settings[key] = Object.fromEntries(Object.entries(settings[key]).map(([id, number]) => [id, parseWhole(number)]));
+    }
+    return settings;
+}
+
+/**
+ * @param {string} name - Name of an imported profile
+ * @param {Object} profiles - The profiles the store has
+ * @returns {string} A name that replaces none of them
+ */
+function getFreeProfileName(name, profiles) {
+    let free = name;
+    for (let copy = 1; profiles[free]; copy++) free = `${name} (Imported${copy > 1 ? ` ${copy}` : ""})`;
+    return free;
+}
 
 /**
  * Import / Export Application
@@ -85,11 +116,20 @@ export class StoreImportExport extends HandlebarsApplicationMixin(ApplicationV2)
             return ui.notifications.error("Invalid JSON file. Could not parse.");
         }
 
-        if (!data.module || data.module !== MODULE_ID || !data.settings) {
+        if (data?.module !== MODULE_ID || getType(data.settings) !== "Object") {
             return ui.notifications.error("This file is not a valid Daggerheart Store export.");
         }
 
-        const profileNames = Object.keys(data.profiles || {});
+        const refused = new Set();
+        const settings = readSettings(data.settings, refused);
+        const profiles = Object.fromEntries(Object.entries(data.profiles ?? {})
+            .filter(([name]) => name !== "Default")
+            .map(([name, profile]) => [name, readSettings(profile, refused)]));
+        if (refused.size) {
+            ui.notifications.warn(`The file has values of the wrong type, which will not be imported: ${[...refused].join(", ")}.`);
+        }
+
+        const profileNames = Object.keys(profiles);
         const hasProfiles = profileNames.length > 0;
 
         let profileSelectHtml = "";
@@ -129,11 +169,12 @@ export class StoreImportExport extends HandlebarsApplicationMixin(ApplicationV2)
         });
 
         if (choice === "overwrite") {
-            await this._importOverwrite(data);
+            await this._importOverwrite(settings, profiles);
         } else if (choice === "merge") {
-            await this._importMerge(data);
+            await this._importMerge(settings, profiles);
         } else if (choice) {
-            await this._importProfile(data, choice.selectedProfile);
+            const [name] = await this._importProfiles({ [choice.selectedProfile]: profiles[choice.selectedProfile] });
+            ui.notifications.info(`Profile "${name}" imported successfully.`);
         }
     }
 
@@ -156,78 +197,49 @@ export class StoreImportExport extends HandlebarsApplicationMixin(ApplicationV2)
     /**
      * Overwrite all settings with imported data.
      */
-    async _importOverwrite(data) {
-        const imported = data.settings || {};
-
-        for (const key of EXPORTABLE_SETTINGS) {
-            if (imported.hasOwnProperty(key)) {
-                await game.settings.set(MODULE_ID, key, imported[key]);
-            }
+    async _importOverwrite(settings, profiles) {
+        for (const [key, value] of Object.entries(settings)) {
+            await game.settings.set(MODULE_ID, key, value);
         }
-
-        const importedProfiles = data.profiles || {};
-        const newProfiles = { "Default": {} };
-        for (const [name, profileData] of Object.entries(importedProfiles)) {
-            if (name === "Default") continue;
-            newProfiles[name] = profileData;
-        }
-        await game.settings.set(MODULE_ID, "storeProfiles", newProfiles);
+        await game.settings.set(MODULE_ID, "storeProfiles", { "Default": {}, ...profiles });
         await game.settings.set(MODULE_ID, "currentProfile", "Default");
 
         ui.notifications.info("Store configuration imported (overwrite). All settings replaced.");
     }
 
     /**
-     * Merge imported data into current settings (additive).
+     * Merge imported data into current settings: lists and tables grow, single values stay.
      */
-    async _importMerge(data) {
-        const imported = data.settings || {};
-
-        for (const key of EXPORTABLE_SETTINGS) {
-            if (!imported.hasOwnProperty(key)) continue;
-
-            if (OBJECT_SETTINGS.includes(key)) {
-                const current = foundry.utils.deepClone(game.settings.get(MODULE_ID, key));
-                const merged = Object.assign(current, imported[key]);
-                await game.settings.set(MODULE_ID, key, merged);
-            } else if (ARRAY_SETTINGS.includes(key)) {
-                const current = game.settings.get(MODULE_ID, key) || [];
-                const combined = [...new Set([...current, ...imported[key]])];
-                await game.settings.set(MODULE_ID, key, combined);
+    async _importMerge(settings, profiles) {
+        for (const [key, value] of Object.entries(settings)) {
+            const current = game.settings.get(MODULE_ID, key);
+            if (Array.isArray(current)) {
+                // Some entries are objects, which are never equal to each other: compare their text.
+                const known = new Set(current.map(entry => JSON.stringify(entry)));
+                const added = value.filter(entry => !known.has(JSON.stringify(entry)));
+                await game.settings.set(MODULE_ID, key, [...current, ...added]);
+            } else if (getType(current) === "Object") {
+                await game.settings.set(MODULE_ID, key, { ...current, ...value });
             }
-            // Scalar settings are NOT overwritten in merge mode
         }
-
-        const importedProfiles = data.profiles || {};
-        if (Object.keys(importedProfiles).length > 0) {
-            const currentProfiles = foundry.utils.deepClone(game.settings.get(MODULE_ID, "storeProfiles"));
-            for (const [name, profileData] of Object.entries(importedProfiles)) {
-                if (name === "Default") continue;
-                const finalName = currentProfiles[name] ? `${name} (Imported)` : name;
-                currentProfiles[finalName] = profileData;
-            }
-            await game.settings.set(MODULE_ID, "storeProfiles", currentProfiles);
-        }
+        await this._importProfiles(profiles);
 
         ui.notifications.info("Store configuration imported (merge). Data added to current settings.");
     }
 
     /**
-     * Import a single profile from the file.
+     * Add imported profiles to the store's own, renaming those whose name is taken.
+     * @param {Object} imported
+     * @returns {Promise<string[]>} The names they were given
      */
-    async _importProfile(data, profileName) {
-        const importedProfiles = data.profiles || {};
-        const profileData = importedProfiles[profileName];
-
-        if (!profileData) {
-            return ui.notifications.error(`Profile "${profileName}" not found in the imported file.`);
-        }
-
-        const currentProfiles = foundry.utils.deepClone(game.settings.get(MODULE_ID, "storeProfiles"));
-        const finalName = currentProfiles[profileName] ? `${profileName} (Imported)` : profileName;
-        currentProfiles[finalName] = profileData;
-
-        await game.settings.set(MODULE_ID, "storeProfiles", currentProfiles);
-        ui.notifications.info(`Profile "${finalName}" imported successfully.`);
+    async _importProfiles(imported) {
+        const profiles = foundry.utils.deepClone(game.settings.get(MODULE_ID, "storeProfiles"));
+        const names = Object.entries(imported).map(([name, profile]) => {
+            const free = getFreeProfileName(name, profiles);
+            profiles[free] = profile;
+            return free;
+        });
+        await game.settings.set(MODULE_ID, "storeProfiles", profiles);
+        return names;
     }
 }

@@ -29,6 +29,9 @@
 - [Fixed] An item that is in the store at two prices now sells for a share of the lowest one.
 - [Fixed] "Apply Stock Defaults" now also covers translated compendiums (Babele) and custom compendium items that share a name with a system item.
 - [Fixed] The randomizer now counts every item of a compendium that mixes item types, and no longer includes items the store does not show.
+- [Fixed] Merging an imported configuration no longer adds compendiums that are already in the list, and also merges vendor relationships.
+- [Fixed] Importing a profile with the same name more than once no longer replaces the earlier import.
+- [Fixed] A configuration file with a value of the wrong type no longer breaks the store: that value is skipped and named in a warning.
 
 # 0.8.0
 
