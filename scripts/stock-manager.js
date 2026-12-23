@@ -176,33 +176,24 @@ export class StockManager {
     }
 
     /**
-     * Takes one unit of an item out of the stock, on the GM's side.
+     * Takes one unit of an item out of the stock, on the GM's side. Asks nothing of the GM when the
+     * item has no limit.
      * @param {string} itemUuid - Item UUID
-     * @returns {Promise<boolean>} Whether the decrement succeeded
+     * @returns {Promise<{ok: boolean, tracked?: boolean, reason?: string}>}
      */
     static async decrementStock(itemUuid) {
-        if (!this.isStockEnabled()) return true;
-        const actor = getPartyActor();
-        if (!actor) return true;
-
-        const result = await queryDecrementStock(itemUuid);
-        // Without a GM nobody can write the count, and the trade goes on without it.
-        return result.ok || result.reason === "no_gm";
+        if (this.getStock(itemUuid) === null) return { ok: true, tracked: false };
+        return queryDecrementStock(itemUuid);
     }
 
     /**
      * Puts one unit of an item back into the stock, on the GM's side.
      * @param {string} itemUuid - Item UUID
-     * @returns {Promise<boolean>} Whether the increment succeeded
+     * @returns {Promise<{ok: boolean, tracked?: boolean, reason?: string}>}
      */
     static async incrementStock(itemUuid) {
-        if (!this.isStockEnabled()) return true;
-        const actor = getPartyActor();
-        if (!actor) return true;
-
-        const result = await queryIncrementStock(itemUuid);
-        // Without a GM nobody can write the count, and the trade goes on without it.
-        return result.ok || result.reason === "no_gm";
+        if (!this.isStockEnabled() || !getPartyActor()) return { ok: true, tracked: false };
+        return queryIncrementStock(itemUuid);
     }
 
     /**

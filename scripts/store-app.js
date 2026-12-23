@@ -19,9 +19,10 @@ import {
     getOriginalName, getSystemCurrency, formatPrice, getActorWealth, deductGold, addGold,
     getChatWhisperRecipients, buildChatCard,
     getEpicTextColor, getEpicBgColor,
-    showStoreDialog, getUnidentifiedDisplayData, removeOneUnit
+    showStoreDialog, getUnidentifiedDisplayData, getPartyActor
 } from "./store-utils.js";
-import { queryDepositToParty, queryWithdrawFromParty, querySellFromParty, queryStartNegotiation, queryCancelNegotiation } from "./socket.js";
+import { queryDepositToParty, queryWithdrawFromParty, queryStartNegotiation, queryCancelNegotiation } from "./socket.js";
+import { buyItem, sellItem, describeFailure } from "./transactions.js";
 import { PlayerNegotiationApp } from "./store-negotiation-player.js";
 import { cleanDescriptionString } from "./item-display.js";
 import {
@@ -1448,31 +1449,19 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const buySource = target.dataset.source;
         const userActor = game.user.character;
         if (!userActor) return ui.notifications.error("You need an assigned character.");
+        // buyItem checks this too; here it spares the player the split payment dialog.
+        if (!game.users.activeGM) return ui.notifications.error(describeFailure("no_gm"));
 
         if (buySource === "party") {
-            const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
-            if (!partyActorId) return ui.notifications.error("Party sheet not configured.");
-            const partyActor = game.actors.get(partyActorId);
-            if (!partyActor) return ui.notifications.error("Party actor not found.");
+            const partyActor = getPartyActor();
+            if (!partyActor) return ui.notifications.error("Party Actor is not configured.");
             return this._handleSplitPurchase(itemUuid, itemName, itemPrice, userActor, partyActor);
         }
-
-        const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
-        const hasPartyActor = !!(partyActorId && game.actors.get(partyActorId));
-        const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled") && hasPartyActor;
-
-        if (stockEnabled) {
-            const stockQty = await StockManager.getStock(itemUuid);
-            if (stockQty !== null && stockQty < 1) return ui.notifications.warn(`${itemName} is out of stock.`);
-        }
-
-        const userWealth = getActorWealth(userActor);
-        if (userWealth < itemPrice) return ui.notifications.warn(`Insufficient funds.`);
 
         await this._executePurchase({
             itemUuid, itemName, price: itemPrice,
             recipient: userActor,
-            payers: [{ actor: userActor, amount: itemPrice, name: userActor.name }]
+            payers: [{ actor: userActor, amount: itemPrice }]
         });
     }
 
@@ -1489,17 +1478,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const blockedSaleItems = game.settings.get(MODULE_ID, "blockedSaleItems") || {};
         if (blockedSaleItems[itemName]) return ui.notifications.warn("This item cannot be sold.");
 
-        const itemToDelete = userActor.items.get(itemId);
-        if (!itemToDelete) return ui.notifications.warn(`You do not have a "${itemName}" to sell.`);
-
-        await removeOneUnit(itemToDelete);
-
-        const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
-        const hasPartyActor = !!(partyActorId && game.actors.get(partyActorId));
-        const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled") && hasPartyActor;
-        if (stockEnabled && itemUuid) await StockManager.incrementStock(itemUuid);
-
-        await addGold(userActor, sellPrice);
+        if (!await this._executeSale({ seller: userActor, itemId, itemUuid, price: sellPrice })) return;
 
         const borderColor = this._getBorderColor("sell");
         const body = `
@@ -1524,9 +1503,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
     /**
      * Sells an item out of the configured Party Actor's inventory.
-     * Mirrors `_onSellItem`, but the item write is delegated to the GM via
-     * `querySellFromParty` (players only hold Observer access on the Party
-     * Actor) and the sale proceeds are credited to the party's own wealth.
+     * Mirrors `_onSellItem`, but the sale proceeds are credited to the party's own wealth.
      * Called from `data-action="sellPartyItem"` in the party inventory tab.
      * @param {PointerEvent} event
      * @param {HTMLElement}  target
@@ -1539,25 +1516,16 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const itemId = target.dataset.itemId;
         const sellPrice = parseInt(target.dataset.price);
 
-        const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
-        const partyActor = partyActorId ? game.actors.get(partyActorId) : null;
-        if (!partyActor) return ui.notifications.error("Party sheet is not configured.");
+        const partyActor = getPartyActor();
+        if (!partyActor) return ui.notifications.error("Party Actor is not configured.");
         // Mirrors the Party Inventory tab's visibility rule — the tab is only rendered
         // for Owners, but re-check here in case permission was revoked mid-session.
         if (!partyActor.isOwner) return ui.notifications.error("You no longer have permission to sell from the party inventory.");
 
         const blockedSaleItems = game.settings.get(MODULE_ID, "blockedSaleItems") || {};
         if (blockedSaleItems[itemName]) return ui.notifications.warn("This item cannot be sold.");
-        if (!itemId) return ui.notifications.warn(`Could not find "${itemName}" in the party inventory.`);
 
-        const result = await querySellFromParty(itemId, sellPrice);
-        if (!result.ok) {
-            if (result.reason === "item_not_found") return ui.notifications.warn(`The party no longer has a "${itemName}" to sell.`);
-            return ui.notifications.error("Failed to sell the item from the party inventory.");
-        }
-
-        const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled") && !!partyActor;
-        if (stockEnabled && itemUuid) await StockManager.incrementStock(itemUuid);
+        if (!await this._executeSale({ seller: partyActor, itemId, itemUuid, price: sellPrice })) return;
 
         const borderColor = this._getBorderColor("sell");
         const sellerName = game.user.character?.name ?? game.user.name;
@@ -1579,6 +1547,22 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
         if (game.audio) foundry.audio.AudioHelper.play({ src: "modules/daggerheart-store/assets/audio/coins.mp3", volume: 0.8, loop: false }, false);
         this.render();
+    }
+
+    /**
+     * Sells one unit of an item and tells the user when that was not possible.
+     * @param {object} sale - See `sellItem`
+     * @returns {Promise<boolean>} Whether the item was sold
+     */
+    async _executeSale(sale) {
+        const result = await sellItem(sale);
+        if (!result.ok) {
+            ui.notifications.error(describeFailure(result.reason));
+            this.render();
+        } else if (!result.stockUpdated) {
+            ui.notifications.warn("The item was sold, but the store's stock could not be updated.");
+        }
+        return result.ok;
     }
 
     // ---------------------------------------------------------------
@@ -1962,14 +1946,14 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                     callback: async (event, button, dialog) => {
                         const userPay = parseInt(button.form.elements["user-share"].value) || 0;
                         const partyPay = parseInt(button.form.elements["party-share"].value) || 0;
-                        if (userPay + partyPay !== price) { ui.notifications.error(`Invalid payment amount. Total is ${userPay + partyPay}, but price is ${price}. Purchase cancelled.`); return; }
+                        if (userPay < 0 || partyPay < 0 || userPay + partyPay !== price) { ui.notifications.error(`The two payments must add up to ${price}, and neither can be negative. Purchase cancelled.`); return; }
                         if (userPay > userGold || partyPay > partyGold) { ui.notifications.error("Cannot pay more than available funds. Purchase cancelled."); return; }
                         await this._executePurchase({
                             itemUuid, itemName, price,
                             recipient: userActor,
                             payers: [
-                                { actor: userActor, amount: userPay, name: userActor.name },
-                                { actor: partyActor, amount: partyPay, name: "Party Funds" }
+                                { actor: userActor, amount: userPay },
+                                { actor: partyActor, amount: partyPay }
                             ]
                         });
                     }
@@ -1998,40 +1982,21 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
     }
 
     async _executePurchase({ itemUuid, itemName, price, recipient, payers }) {
-        const itemFromPack = await fromUuid(itemUuid);
-        if (!itemFromPack) return ui.notifications.error("Item data not found.");
-
-
-        const partyId = game.settings.get(MODULE_ID, "partyActorId");
-        for (const payer of payers) {
-            if (payer.amount <= 0) continue;
-            // Party Actor writes go through GM query to avoid race conditions
-            if (payer.actor.id === partyId) {
-                const result = await queryWithdrawFromParty(payer.amount);
-                if (!result.ok) {
-                    return ui.notifications.error("Failed to deduct party funds. Purchase cancelled.");
-                }
-            } else {
-                await deductGold(payer.actor, payer.amount);
-            }
+        const result = await buyItem({ itemUuid, recipient, payers });
+        if (!result.ok) {
+            ui.notifications.error(describeFailure(result.reason));
+            this.render();
+            return;
         }
 
-        // Always a new document, even when the recipient already holds an identical stack:
-        // merging into it would mean copying the system's own item-identity rules.
-        const itemData = itemFromPack.toObject();
-        await recipient.createEmbeddedDocuments("Item", [itemData]);
-
-        const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
-        const hasPartyActor = !!(partyActorId && game.actors.get(partyActorId));
-        const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled") && hasPartyActor;
-        if (stockEnabled) {
-            const success = await StockManager.decrementStock(itemUuid);
-            if (!success) ui.notifications.warn("Stock depleted during purchase. Item added but stock was not updated.");
-        }
-
-        const payerText = payers.filter(p => p.amount > 0).map(p => `<strong>${p.name}</strong> (${formatPrice(p.amount, { label: false })})`).join(" & ");
-        const itemLink = itemFromPack.link;
-        const usedPartyFunds = payers.some(p => p.name === "Party Funds");
+        const partyActor = getPartyActor();
+        const charged = payers.filter(p => p.amount > 0);
+        const usedPartyFunds = charged.some(p => p.actor === partyActor);
+        const payerText = charged.map(({ actor, amount }) => {
+            const name = actor === partyActor ? "Party Funds" : actor.name;
+            return `<strong>${name}</strong> (${formatPrice(amount, { label: false })})`;
+        }).join(" & ");
+        const itemLink = result.source.link;
         const borderColor = this._getBorderColor(usedPartyFunds ? "party" : "buy");
 
         const body = `

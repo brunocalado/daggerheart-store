@@ -11,10 +11,11 @@ import { StoreImportExport } from "./store-import-export.js";
 import { StoreItemTagger } from "./store-item-tagger.js";
 import { StoreWelcome } from "./store-welcome.js";
 import { StockManager } from "./stock-manager.js";
-import { registerQueryHandlers, queryCancelNegotiation, querySellFromParty } from "./socket.js";
+import { registerQueryHandlers, queryCancelNegotiation } from "./socket.js";
 import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
 import { GMNegotiationApp } from "./store-negotiation-gm.js";
-import { addGold, getActorWealth, formatPrice, removeOneUnit } from "./store-utils.js";
+import { sellItem, describeFailure } from "./transactions.js";
+import { getActorWealth, formatPrice } from "./store-utils.js";
 const { DialogV2 } = foundry.applications.api;
 
 Hooks.once("init", () => {
@@ -520,37 +521,17 @@ Hooks.on("updateActor", async (actor, changes, options, userId) => {
                         itemName:  fullFlag.itemName,
                         price:     fullFlag.agreedPrice,
                         recipient: userActor,
-                        payers:    [{ actor: userActor, amount: fullFlag.agreedPrice, name: userActor.name }]
+                        payers:    [{ actor: userActor, amount: fullFlag.agreedPrice }]
                     });
                 }
-            } else if (fullFlag.itemSource === "party") {
-                // Sell from the Party Actor: delegated to the GM since players only
-                // hold Observer access on it. Proceeds go to the party's own wealth.
-                const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
-                if (fullFlag.itemId && partyActorId) {
-                    const sellResult = await querySellFromParty(fullFlag.itemId, fullFlag.agreedPrice);
-                    if (!sellResult.ok) {
-                        ui.notifications.error("Could not complete the party sale. The item may already be gone.");
-                    } else {
-                        const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled");
-                        if (stockEnabled && fullFlag.itemUuid) {
-                            const { StockManager } = await import("./stock-manager.js");
-                            await StockManager.incrementStock(fullFlag.itemUuid);
-                        }
-                    }
-                }
             } else {
-                // Sell: remove one unit of the owned item and credit the agreed price.
-                const itemToDelete = userActor.items.get(fullFlag.itemId);
-                if (itemToDelete) await removeOneUnit(itemToDelete);
-
-                const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled");
-                if (stockEnabled && fullFlag.itemUuid) {
-                    const { StockManager } = await import("./stock-manager.js");
-                    await StockManager.incrementStock(fullFlag.itemUuid);
-                }
-
-                await addGold(userActor, fullFlag.agreedPrice);
+                const result = await sellItem({
+                    seller:   fullFlag.itemSource === "party" ? actor : userActor,
+                    itemId:   fullFlag.itemId,
+                    itemUuid: fullFlag.itemUuid,
+                    price:    fullFlag.agreedPrice
+                });
+                if (!result.ok) ui.notifications.error(describeFailure(result.reason));
             }
         }
 

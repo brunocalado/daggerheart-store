@@ -37,6 +37,8 @@ Store.Open()
 
 The GM can create this macro and give it to the players so they can open the store on their own.
 
+Players can only buy while a GM is connected. Without one, the store says so and charges nothing.
+
 With the store open, the GM has two header buttons to open it on other screens. **Show to Everyone** opens it for every connected player, and **Show to Player** opens it for one player you pick.
 
 ## Configuration (GM)
