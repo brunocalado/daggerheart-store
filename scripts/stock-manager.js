@@ -200,7 +200,8 @@ export class StockManager {
         if (!actor) return true;
 
         const result = await queryDecrementStock(itemUuid, amount);
-        return result.ok;
+        // Without a GM nobody can write the count, and the trade goes on without it.
+        return result.ok || result.reason === "no_gm";
     }
 
     /**
@@ -215,7 +216,8 @@ export class StockManager {
         if (!actor) return true;
 
         const result = await queryIncrementStock(itemUuid, amount);
-        return result.ok;
+        // Without a GM nobody can write the count, and the trade goes on without it.
+        return result.ok || result.reason === "no_gm";
     }
 
     /**
