@@ -20,6 +20,12 @@ import { getPartyActor, deductGold, addGold, getActorWealth, removeOneUnit } fro
 import { startNegotiation, actOnNegotiation } from "./negotiation.js";
 import { MODULE_ID } from "./store-constants.js";
 
+// A GM's client that is busy, drawing a large store for instance, answers late. Without a deadline it
+// would still carry out a request whose sender had given up and refunded it, and gold would appear or
+// vanish. So the GM refuses a request that arrives late, and the sender waits well past that point.
+const START_WITHIN = 10000;
+const ANSWER_WITHIN = 30000;
+
 /**
  * Runs a query on the active GM's client, which may be this one. With two GMs connected everything
  * still runs on the same client, so the queues in this file are enough to keep writes apart.
@@ -32,7 +38,8 @@ async function callGM(name, data = {}) {
     if (!gm) return { ok: false, reason: "no_gm" };
     try {
         if (gm.isSelf) return await CONFIG.queries[`${MODULE_ID}.${name}`](data, { user: game.user });
-        return await gm.query(`${MODULE_ID}.${name}`, data, { timeout: 15000 });
+        const deadline = game.time.serverTime + START_WITHIN;
+        return await gm.query(`${MODULE_ID}.${name}`, { ...data, deadline }, { timeout: ANSWER_WITHIN });
     } catch (err) {
         console.error(`${MODULE_ID} | Query "${name}" failed:`, err);
         return { ok: false, reason: "query_failed" };
@@ -46,8 +53,11 @@ async function callGM(name, data = {}) {
  *   the sender, as reported by the server
  */
 function registerGMQuery(name, handler) {
-    CONFIG.queries[`${MODULE_ID}.${name}`] = (data, context) =>
-        game.user.isGM ? handler(data, context) : { ok: false, reason: "not_gm" };
+    CONFIG.queries[`${MODULE_ID}.${name}`] = (data, context) => {
+        if (!game.user.isGM) return { ok: false, reason: "not_gm" };
+        if (game.time.serverTime > data.deadline) return { ok: false, reason: "expired" };
+        return handler(data, context);
+    };
 }
 
 // One write at a time. Two requests that both read a number before either writes it would lose one

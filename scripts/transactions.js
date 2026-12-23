@@ -27,6 +27,7 @@ const FAILURES = {
     out_of_stock: "This item is out of stock.",
     insufficient_funds: "There is not enough gold to pay for this.",
     item_not_found: "The item is no longer there.",
+    expired: "The GM's client took too long to answer, so nothing was done. Try again.",
     query_failed: "The GM's client did not answer. Check with the GM before trying again.",
     undo_failed: "The purchase failed and could not be fully undone. Check the gold and the stock with the GM.",
     disabled: "Negotiations are disabled by the GM.",
