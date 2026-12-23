@@ -8,19 +8,14 @@
 
 /**
  * GM-side negotiation window for the Daggerheart Store.
- * Auto-opens when a player starts a negotiation (via the module.js updateActor hook).
- * Reacts to Party Actor flag changes in real time. Closing this window cancels
- * the negotiation.
+ * Opens when a player starts a negotiation. Closing it cancels the negotiation.
  */
 
-import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
-import { getPartyActor, getSystemCurrency } from "./store-utils.js";
-import { queryActOnNegotiation } from "./socket.js";
-import { describeFailure } from "./transactions.js";
+import { MODULE_ID, NEGOTIATION_STAGES } from "./store-constants.js";
+import { getSystemCurrency } from "./store-utils.js";
+import { NegotiationApp } from "./store-negotiation-app.js";
 
-const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
-
-export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) {
+export class GMNegotiationApp extends NegotiationApp {
     static DEFAULT_OPTIONS = {
         id: "daggerheart-store-negotiation-gm",
         window: {
@@ -46,50 +41,6 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
     };
 
     // ---------------------------------------------------------------
-    // Constructor
-    // ---------------------------------------------------------------
-
-    constructor(options = {}) {
-        super(options);
-
-        this._onPartyUpdate = this._handlePartyActorUpdate.bind(this);
-        Hooks.on("updateActor", this._onPartyUpdate);
-    }
-
-    // ---------------------------------------------------------------
-    // Lifecycle
-    // ---------------------------------------------------------------
-
-    /**
-     * Cleans up the updateActor hook on window close.
-     * @param {object} options
-     */
-    _onClose(options) {
-        Hooks.off("updateActor", this._onPartyUpdate);
-        super._onClose?.(options);
-    }
-
-    /**
-     * Intercepts manual close to confirm cancellation.
-     * Skipped for programmatic closes (options.force = true).
-     * @param {object} options
-     * @returns {Promise<boolean|void>} false to abort the close
-     */
-    async _preClose(options) {
-        if (options?.force) return;
-
-        if (!this._getFlag()) return;
-
-        const confirmed = await DialogV2.confirm({
-            window:  { title: "Cancel Negotiation" },
-            content: "<p>Close and cancel the active negotiation?</p>"
-        });
-        if (!confirmed) return false;
-
-        await this._act({ action: "cancel" });
-    }
-
-    // ---------------------------------------------------------------
     // Data
     // ---------------------------------------------------------------
 
@@ -99,7 +50,7 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
      * @returns {Promise<object>}
      */
     async _prepareContext(options) {
-        const flag  = this._getFlag() ?? {};
+        const flag  = this._negotiation ?? {};
         const stage = flag.stage ?? NEGOTIATION_STAGES.PENDING_GM;
 
         // A failed/slow-to-resolve lookup (e.g. the item's compendium pack hasn't been
@@ -164,15 +115,6 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
     }
 
     /**
-     * Makes a move in the negotiation and tells the GM when it was refused.
-     * @param {{action: string, amount?: number}} move
-     */
-    async _act(move) {
-        const result = await queryActOnNegotiation(move);
-        if (!result.ok) ui.notifications.warn(describeFailure(result.reason));
-    }
-
-    /**
      * Opens the item's sheet for a quick reference look.
      * Called from `data-action="viewItem"` on the item icon in the template.
      * @param {PointerEvent} event
@@ -183,39 +125,5 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
         if (!uuid) return;
         const doc = await fromUuid(uuid);
         if (doc?.sheet) doc.sheet.render(true);
-    }
-
-    // ---------------------------------------------------------------
-    // Internal helpers
-    // ---------------------------------------------------------------
-
-    /**
-     * Handles changes to the Party Actor negotiation flag.
-     * Registered as an updateActor hook in the constructor.
-     * @param {Actor}  actor
-     * @param {object} changes
-     */
-    _handlePartyActorUpdate(actor, changes) {
-        const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
-        if (actor.id !== partyActorId) return;
-
-        const negChanges = foundry.utils.getProperty(changes, `flags.${MODULE_ID}.${NEGOTIATION_FLAG_KEY}`);
-        if (negChanges === undefined) return;
-
-        this._onFlagChanged();
-    }
-
-    /** Re-renders on a new stage, and closes the window when the negotiation is over. */
-    _onFlagChanged() {
-        if (this._getFlag()) this.render();
-        else this.close({ force: true });
-    }
-
-    /**
-     * Returns the current negotiation flag from the Party Actor, or null.
-     * @returns {object|null}
-     */
-    _getFlag() {
-        return getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY) ?? null;
     }
 }

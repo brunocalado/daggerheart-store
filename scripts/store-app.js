@@ -23,7 +23,6 @@ import {
 } from "./store-utils.js";
 import { queryDepositToParty, queryWithdrawFromParty, queryStartNegotiation, queryActOnNegotiation } from "./socket.js";
 import { buyItem, sellItem, describeFailure } from "./transactions.js";
-import { PlayerNegotiationApp } from "./store-negotiation-player.js";
 import { cleanDescriptionString } from "./item-display.js";
 import {
     getWeaponSummary, getArmorSummary, buildTooltipContent
@@ -1693,9 +1692,6 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         });
 
         if (!queryResult.ok) return ui.notifications.error(describeFailure(queryResult.reason));
-
-        // Open the player's negotiation window — it will stay open and update reactively.
-        new PlayerNegotiationApp({ itemUuid, itemName, basePrice, type }).render(true);
 
         // Post the "negotiation started" chat announcement.
         const borderColor = this._getBorderColor("buy");

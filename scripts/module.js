@@ -15,7 +15,8 @@ import { registerQueryHandlers } from "./socket.js";
 import { clearFinishedNegotiation } from "./negotiation.js";
 import { MODULE_ID, NEGOTIATION_FLAG_KEY } from "./store-constants.js";
 import { GMNegotiationApp } from "./store-negotiation-gm.js";
-import { formatPrice } from "./store-utils.js";
+import { PlayerNegotiationApp } from "./store-negotiation-player.js";
+import { formatPrice, getPartyActor } from "./store-utils.js";
 const { DialogV2 } = foundry.applications.api;
 
 Hooks.once("init", () => {
@@ -445,6 +446,9 @@ Hooks.once("ready", async () => {
         StockManager.initializeStockData();
         if (game.user.isActiveGM) clearFinishedNegotiation();
     }
+
+    // A reload in the middle of a negotiation closed its window.
+    showNegotiation();
 });
 
 Hooks.on("updateSetting", (setting) => {
@@ -478,31 +482,29 @@ Hooks.on("updateActor", async (actor, changes, options, userId) => {
         storeInstance.render();
     }
 
-    // --- Negotiations: react to flag changes ---
-    const negChanged = Object.prototype.hasOwnProperty.call(moduleFlags, NEGOTIATION_FLAG_KEY)
-        || Object.keys(changes).some(k => k === `flags.${MODULE_ID}.${NEGOTIATION_FLAG_KEY}`
-            || k.startsWith(`flags.${MODULE_ID}.${NEGOTIATION_FLAG_KEY}.`));
-    if (!negChanged) return;
-
-    const fullFlag = actor.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-
-    // GM: auto-open GMNegotiationApp when a new negotiation starts.
-    // foundry.applications.instances is the v14 registry of all open ApplicationV2 windows.
-    if (game.user.isGM && fullFlag) {
-        const existing = foundry.applications.instances.get("daggerheart-store-negotiation-gm");
-        if (!existing) {
-            const gmApp = new GMNegotiationApp();
-            try {
-                await gmApp.render(true);
-            } catch (err) {
-                console.error(`${MODULE_ID} | Failed to open GMNegotiationApp:`, err);
-            }
-        } else {
-            existing.render();
-            existing.bringToFront?.();
-        }
+    // --- Negotiations ---
+    if (Object.hasOwn(moduleFlags, NEGOTIATION_FLAG_KEY)) {
+        showNegotiation();
+        // The GM's store has a header button to cancel the negotiation in progress.
+        if (game.user.isGM && storeInstance?.rendered) storeInstance.render();
     }
 });
+
+/**
+ * Brings this client's negotiation window in line with the flag on the Party Actor: open while a
+ * negotiation is in progress, for the GMs and for the player who started it, and closed otherwise.
+ */
+function showNegotiation() {
+    const App = game.user.isGM ? GMNegotiationApp : PlayerNegotiationApp;
+    const app = foundry.applications.instances.get(App.DEFAULT_OPTIONS.id);
+    const flag = getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
+
+    if (!flag || !(game.user.isGM || flag.playerId === game.user.id)) app?.close({ force: true });
+    // Only opening forces: a forced render also raises the window, which would steal the focus on
+    // every offer.
+    else if (app) app.render();
+    else new App().render({ force: true });
+}
 
 Hooks.on("preDeleteActor", (actor, options, userId) => {
     const partyActorId = game.settings.get(MODULE_ID, "partyActorId");

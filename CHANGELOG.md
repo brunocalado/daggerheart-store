@@ -11,6 +11,8 @@
 - [Fixed] An item stack with quantity 0 can no longer be sold.
 - [Fixed] An accepted negotiation is now always carried out, even if the player reloaded or closed the store. If it cannot be (not enough gold, item gone, out of stock), the negotiation stays open and says why.
 - [Fixed] Players can no longer accept their own offer or answer somebody else's negotiation.
+- [Fixed] Answering "No" when asked to cancel a negotiation now keeps its window open. Before, the window closed and the negotiation blocked everyone else.
+- [Fixed] A pending negotiation opens its window again after a reload, for the GM and for the player.
 
 # 0.8.0
 
