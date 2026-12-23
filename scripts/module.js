@@ -16,7 +16,7 @@ import { clearFinishedNegotiation } from "./negotiation.js";
 import { MODULE_ID, NEGOTIATION_FLAG_KEY } from "./store-constants.js";
 import { GMNegotiationApp } from "./store-negotiation-gm.js";
 import { PlayerNegotiationApp } from "./store-negotiation-player.js";
-import { formatPrice, getPartyActor } from "./store-utils.js";
+import { buildChatCard, formatPrice, getPartyActor } from "./store-utils.js";
 const { DialogV2 } = foundry.applications.api;
 
 Hooks.once("init", () => {
@@ -307,14 +307,6 @@ Hooks.once("init", () => {
         if (direction === "down") return new Handlebars.SafeString('<i class="fas fa-caret-down"></i>');
         return "";
     });
-
-    Handlebars.registerHelper("eq", (a, b) => {
-        return a == b;
-    });
-
-    Handlebars.registerHelper("toString", (val) => {
-        return String(val);
-    });
 });
 
 // Singleton Instance Holder
@@ -362,22 +354,17 @@ Hooks.once("ready", async () => {
                 const journalUUID = "Compendium.daggerheart-store.journals.JournalEntry.fIXCeXWeDbAu3uFg";
                 const link = `@UUID[${journalUUID}]{here}`;
                 
-                const messageContent = `
-                <div class="chat-card" style="border: 2px solid #C9A060; border-radius: 8px; overflow: hidden;">
-                    <header class="card-header flexrow" style="background: #191919 !important; padding: 8px; border-bottom: 2px solid #C9A060;">
-                        <h3 class="noborder" style="margin: 0; font-weight: bold; color: #C9A060 !important; font-family: 'Aleo', serif; text-align: center; text-transform: uppercase; letter-spacing: 1px; width: 100%;">
-                            Store Access Issue
-                        </h3>
-                    </header>
-                    <div class="card-content" style="background: #2a2a2a; padding: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #eee;">
+                const messageContent = buildChatCard({
+                    title: "Store Access Issue",
+                    borderColor: "#C9A060",
+                    body: `
                         <p style="margin-bottom: 10px; font-family: 'Lato', sans-serif;">
                             The player <strong>${foundry.utils.escapeHTML(game.user.name)}</strong> can’t use the store without a linked actor.
                         </p>
                         <p style="font-size: 0.9em; color: #ccc;">
                             Read the full instructions ${link}
-                        </p>
-                    </div>
-                </div>`;
+                        </p>`
+                });
 
                 const recipients = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
                 if (!recipients.includes(game.user.id)) recipients.push(game.user.id);
@@ -478,7 +465,6 @@ Hooks.on("updateActor", async (actor, changes, options, userId) => {
     const stockChanged = Object.keys(moduleFlags).some(k => k.startsWith(stockPrefix))
         || Object.keys(changes).some(k => k.startsWith(`flags.${MODULE_ID}.${stockPrefix}`));
     if (stockChanged && storeInstance?.rendered) {
-        console.log(`${MODULE_ID} | Stock updated, refreshing store UI`);
         storeInstance.render();
     }
 
@@ -542,14 +528,11 @@ Hooks.on("preDeleteActor", (actor, options, userId) => {
     return false;
 });
 
-Hooks.on("deleteActor", (actor, options, userId) => {
-    const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
-
-    if (partyActorId && actor.id === partyActorId) {
-        game.settings.set(MODULE_ID, "partyActorId", "");
-        console.log(`${MODULE_ID} | Party actor was deleted, configuration automatically cleared.`);
-        ui.notifications.warn(`Party Actor "${actor.name}" was deleted. Store configuration has been reset.`);
-    }
+// The hook runs on every client, and only a GM may write a world setting.
+Hooks.on("deleteActor", actor => {
+    if (!game.user.isActiveGM || actor.id !== game.settings.get(MODULE_ID, "partyActorId")) return;
+    game.settings.set(MODULE_ID, "partyActorId", "");
+    ui.notifications.warn(`Party Actor "${actor.name}" was deleted. Store configuration has been reset.`);
 });
 
 Hooks.on("renderDaggerheartMenu", (app, element, data) => {

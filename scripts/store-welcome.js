@@ -32,8 +32,6 @@ export class StoreWelcome extends HandlebarsApplicationMixin(ApplicationV2) {
         }
     };
 
-    static BASE_APPLICATION = foundry.applications.api.ApplicationV2;
-
     static PARTS = {
         main: {
             template: "modules/daggerheart-store/templates/welcome.hbs"

@@ -50,23 +50,20 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         /** @type {boolean} Whether the favorites-only filter is active */
         this.showFavoritesOnly = false;
         this.options.window.title = game.settings.get(MODULE_ID, "storeName");
+    }
 
-        // Listen for actor item updates to refresh compare buttons
-        this._onActorItemUpdate = (item, changes, _options, _userId) => {
-            if (!game.user.character) return;
-            if (item.parent?.id !== game.user.character.id) return;
-            if (changes?.system?.equipped !== undefined) {
-                this.render();
-            }
-        };
-        Hooks.on("updateItem", this._onActorItemUpdate);
+    async _onFirstRender(context, options) {
+        await super._onFirstRender(context, options);
+        // The compare buttons depend on what the character has equipped. The store's window is one
+        // instance that opens and closes many times, so it listens only while it is open.
+        this._equipHook = Hooks.on("updateItem", (item, changes) => {
+            if (item.parent && item.parent === game.user.character && changes.system?.equipped !== undefined) this.render();
+        });
     }
 
     _onClose(options) {
-        if (this._onActorItemUpdate) {
-            Hooks.off("updateItem", this._onActorItemUpdate);
-        }
-        super._onClose?.(options);
+        Hooks.off("updateItem", this._equipHook);
+        super._onClose(options);
     }
 
     static DEFAULT_OPTIONS = {
@@ -117,8 +114,6 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             cancelNegotiation: DaggerheartStore.prototype._onCancelNegotiation
         }
     };
-
-    static BASE_APPLICATION = foundry.applications.api.ApplicationV2;
 
     static PARTS = {
         main: {

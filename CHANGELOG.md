@@ -18,6 +18,9 @@
 - [Fixed] The "smart" currency mode no longer puts gold in denominations turned off in the Daggerheart Homebrew settings, where the character sheet does not show it.
 - [Fixed] Buttons inside the transfer, negotiation and save profile dialogs no longer stop working when another dialog opens at the same time.
 - [Fixed] Item, character, player and profile names with quotes or symbols such as < are now shown correctly in dialogs, chat messages and lists.
+- [Fixed] The compare buttons are updated when you change equipment, also after closing and reopening the store.
+- [Fixed] The module no longer changes the "eq" template helper used by other packages.
+- [Fixed] Deleting the Party Actor no longer logs a permission error on the players' clients.
 
 # 0.8.0
 

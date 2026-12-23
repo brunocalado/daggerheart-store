@@ -46,8 +46,6 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
         }
     };
 
-    static BASE_APPLICATION = foundry.applications.api.ApplicationV2;
-
     static PARTS = { form: { template: "modules/daggerheart-store/templates/store-config.hbs" } };
 
     async _prepareContext(options) {
@@ -207,7 +205,8 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
                 id: actor.id,
                 name: actor.name,
                 img: actor.img,
-                relationLevel: level,
+                // An imported file can hold it as text, which the select would not match.
+                relationLevel: Number(level),
                 relationEffect,
                 effectClass,
                 presenceEffect,

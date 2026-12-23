@@ -32,8 +32,6 @@ export class PlayerNegotiationApp extends NegotiationApp {
         }
     };
 
-    static BASE_APPLICATION = foundry.applications.api.ApplicationV2;
-
     static PARTS = {
         main: { template: "modules/daggerheart-store/templates/player-negotiation.hbs" }
     };
