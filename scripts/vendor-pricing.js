@@ -7,21 +7,18 @@
  */
 
 /**
- * Pure helpers for vendor relationship and presence pricing math.
- * Extracted from `store-config.js`, where the same formulas were duplicated
- * across three call sites (initial render, relation-change event handler,
- * and presence-column refresh).
+ * What a character pays and is paid: the sale, vendor relationship and Presence math, and the
+ * badges that show it in the config window.
  *
- * Sign conventions (preserved verbatim from the original code):
+ * Sign conventions:
  *  - Positive relation level → buyer gets a discount → multiplier < 1.
  *  - Negative relation level → buyer pays more → multiplier > 1.
  *  - Positive presence value → discount → presenceMultiplier < 1.
  *  - Negative presence value → markup → presenceMultiplier > 1.
- *
- * These helpers only return numbers and `{text, className}` badge descriptors.
- * They never touch the DOM. Each call site in `store-config.js` keeps its own
- * DOM-mutation code so its subtly different invariants stay local.
  */
+
+import { MODULE_ID } from "./store-constants.js";
+import { extractPriceFromDescription } from "./store-utils.js";
 
 const NEUTRAL_BADGE = { text: "—", className: "effect-neutral" };
 
@@ -46,6 +43,45 @@ export function getRelationMultiplier(level, pct) {
 export function getPresenceMultiplier(presenceValue, modifierPct) {
     const presencePctRaw = presenceValue * modifierPct;
     return 1 - presencePctRaw / 100;
+}
+
+/**
+ * What a character pays for an item: the sale, then the vendor relationship, then Presence, each
+ * rounded up.
+ * @param {string} name - Item name, which is what a sale is stored under
+ * @param {number} price - Price from the item catalog
+ * @param {Actor|null} character - Null for the GM's view, where only the sale counts
+ * @returns {number}
+ */
+export function getBuyPrice(name, price, character) {
+    const setting = key => game.settings.get(MODULE_ID, key);
+    if (setting("saleItems")[name]) price = Math.ceil(price * (1 - setting("saleDiscount") / 100));
+    if (!character) return price;
+
+    const level = setting("vendorRelationships")[character.id] ?? 0;
+    price = Math.ceil(price * getRelationMultiplier(level, setting("vendorRelationLevels")[level] ?? 0));
+
+    const presence = foundry.utils.getProperty(character, "system.traits.presence.value");
+    const modifier = setting("vendorPresenceModifier");
+    if (!setting("vendorPresenceEnabled") || !presence || modifier <= 0) return price;
+    return Math.max(1, Math.ceil(price * getPresenceMultiplier(presence, modifier)));
+}
+
+/**
+ * What the store pays for an item an actor owns: a share of its price in the store or, when the
+ * store does not have it, of the price the Item Tagger gave it.
+ * @param {Item} item
+ * @param {Map<string, {price: number}>} catalog - From `buildStoreCatalogIndex`
+ * @returns {number|null} Null when nothing gives the item a price
+ */
+export function getSellPrice(item, catalog) {
+    let price = catalog.get(item.name)?.price;
+    if (price === undefined) {
+        const taggedPrice = extractPriceFromDescription(item);
+        if (!taggedPrice) return null;
+        price = Math.ceil(taggedPrice * game.settings.get(MODULE_ID, "priceModifier") / 100);
+    }
+    return Math.floor(price * game.settings.get(MODULE_ID, "sellRatio"));
 }
 
 /**

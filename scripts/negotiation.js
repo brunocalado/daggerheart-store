@@ -17,6 +17,8 @@
 
 import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
 import { buyItem, sellItem } from "./transactions.js";
+import { buildStoreCatalogIndex, getCategoryItems } from "./item-catalog.js";
+import { getBuyPrice, getSellPrice } from "./vendor-pricing.js";
 import {
     getPartyActor, getUnidentifiedDisplayData, getChatWhisperRecipients, buildChatCard, formatPrice
 } from "./store-utils.js";
@@ -41,17 +43,17 @@ const isOffer = value => Number.isInteger(value) && value > 0;
 /**
  * Opens a negotiation with a player's first offer.
  * @param {object} offer
- * @param {string} offer.itemUuid - The store's own copy of the item
- * @param {string} [offer.itemId] - Id of the item on its owner, for a sale
  * @param {"buy"|"sell"} offer.type
- * @param {"personal"|"party"} [offer.itemSource] - Whose item is sold
- * @param {number} offer.basePrice - Listed price, 0 when the item has none
+ * @param {string} [offer.itemUuid] - For a purchase, the store's copy of the item
+ * @param {string} [offer.category] - For a purchase, the category it was found in
+ * @param {string} [offer.itemId] - For a sale, the id of the item on its owner
+ * @param {"personal"|"party"} [offer.itemSource] - For a sale, whose item it is
  * @param {number} offer.playerOffer
  * @param {User} user - Who sent the offer
  * @returns {Promise<{ok: boolean, reason?: string}>}
  */
 export const startNegotiation = (offer, user) => negotiationQueue.add(async () => {
-    const { itemUuid, itemId, type, itemSource, basePrice, playerOffer } = offer;
+    const { type, itemUuid, category, itemId, itemSource, playerOffer } = offer;
     if (!game.settings.get(MODULE_ID, "negotiationsEnabled")) return { ok: false, reason: "disabled" };
 
     const party = getPartyActor();
@@ -61,25 +63,23 @@ export const startNegotiation = (offer, user) => negotiationQueue.add(async () =
     if (existing && existing.playerId !== user.id) return { ok: false, reason: "negotiation_locked" };
 
     if (!user.character) return { ok: false, reason: "no_character" };
-    if (!isOffer(playerOffer) || !Number.isInteger(basePrice) || basePrice < 0) {
-        return { ok: false, reason: "invalid_amount" };
-    }
+    if (!isOffer(playerOffer)) return { ok: false, reason: "invalid_amount" };
 
     const fromParty = type === "sell" && itemSource === "party";
     if (fromParty && !party.testUserPermission(user, "OWNER")) return { ok: false, reason: "not_owner" };
-    const item = type === "buy"
-        ? await fromUuid(itemUuid)
-        : (fromParty ? party : user.character).items.get(itemId);
-    if (item?.documentName !== "Item") return { ok: false, reason: "item_not_found" };
+    const listing = type === "buy"
+        ? await findPurchase(itemUuid, category, user.character)
+        : await findSale((fromParty ? party : user.character).items.get(itemId));
+    if (!listing) return { ok: false, reason: "item_not_found" };
 
     await party.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
         playerId:   user.id,
         playerName: user.name,
-        itemUuid,
+        itemUuid:   listing.storeUuid,
         itemId:     itemId ?? null,
         // The player reads this name: an unidentified item must keep its masked one.
-        itemName:   getUnidentifiedDisplayData(item).name,
-        basePrice,
+        itemName:   getUnidentifiedDisplayData(listing.item).name,
+        basePrice:  listing.price,
         type,
         itemSource: fromParty ? "party" : "personal",
         playerOffer,
@@ -88,6 +88,20 @@ export const startNegotiation = (offer, user) => negotiationQueue.add(async () =
     });
     return { ok: true };
 });
+
+/** The item a character wants to buy, at the price their own store window shows. */
+async function findPurchase(itemUuid, category, character) {
+    const entry = (await getCategoryItems(category)).find(({ doc }) => doc.uuid === itemUuid);
+    if (!entry) return null;
+    return { item: entry.doc, storeUuid: itemUuid, price: getBuyPrice(entry.doc.name, entry.price, character) };
+}
+
+/** The item someone wants to sell, at the store's price for it, 0 when it has none. */
+async function findSale(item) {
+    if (!item) return null;
+    const catalog = await buildStoreCatalogIndex();
+    return { item, storeUuid: catalog.get(item.name)?.doc.uuid ?? null, price: getSellPrice(item, catalog) ?? 0 };
+}
 
 /**
  * Applies one side's move to the negotiation in progress.

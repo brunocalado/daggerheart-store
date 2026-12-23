@@ -25,6 +25,9 @@
 - [Fixed] Unidentified items (Daggerheart: Unidentified) no longer show players their real name, stats, tier or sheet in the purchase card, the comparison, the sell tabs, the negotiation dialog and the store lists.
 - [Fixed] The vendor image is now included when exporting the store configuration.
 - [Fixed] Setting the sale discount, the sell ratio, a relationship modifier or a stock default to 0 now works. Before, 0 was replaced by the default value.
+- [Fixed] Items priced with the Item Tagger in a category compendium now sell for a share of the price they are bought for. Before, the sell price ignored the Global Price Multiplier.
+- [Fixed] An item that is in the store at two prices now sells for a share of the lowest one.
+- [Fixed] "Apply Stock Defaults" now also covers translated compendiums (Babele) and custom compendium items that share a name with a system item.
 
 # 0.8.0
 

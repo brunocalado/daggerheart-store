@@ -8,7 +8,7 @@
 
 import { PRICE_DATA, PACK_MAPPING } from "./price-data.js";
 import { StockManager } from "./stock-manager.js";
-import { MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE } from "./store-constants.js";
+import { MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE, CUSTOM_TAB } from "./store-constants.js";
 import { getPartyActor, getValidItemTypes, getItemTier, extractPriceFromDescription, getOriginalName, showStoreDialog } from "./store-utils.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -92,7 +92,7 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
             categories.push({
                 id: "custom-tab",
                 label: customTabName || "General",
-                key: "CustomTab"
+                key: CUSTOM_TAB
             });
         }
 
@@ -208,7 +208,7 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
 
         const items = [];
 
-        if (categoryKey === "CustomTab") {
+        if (categoryKey === CUSTOM_TAB) {
             const seenNames = new Set();
             for (const packId of customTabCompendiums) {
                 if (!packId || packId.trim() === "") continue;

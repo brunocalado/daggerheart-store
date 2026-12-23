@@ -18,12 +18,15 @@ import { formatItemForComparison, getAverageDamage } from "./item-stats.js";
 import { getUnidentifiedDisplayData } from "./store-utils.js";
 
 /**
- * Checks if a category supports item comparison.
- * @param {string} categoryId - The category ID
- * @returns {boolean}
+ * Which of a character's equipped items a store item is compared with, by the item's own type: the
+ * Custom Tab mixes them.
+ * @param {Item} item
+ * @returns {string|null} A category of {@link getEquippedItem}
  */
-export function isComparableCategory(categoryId) {
-    return ["primary", "secondary", "wheelchairs", "armors"].includes(categoryId);
+export function getCompareCategory(item) {
+    if (item.type === "armor") return "armors";
+    if (item.type !== "weapon") return null;
+    return item.system.secondary ? "secondary" : "primary";
 }
 
 /**

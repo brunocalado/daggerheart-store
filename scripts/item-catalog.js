@@ -7,86 +7,75 @@
  */
 
 /**
- * Builds a name-indexed catalog of every store item across the configured
- * compendiums (default + custom categories + custom tab). Used by the sell
- * tab to validate and price the player's inventory.
- *
- * Hidden items are included by design — store visibility does not affect
- * sellability. Extracted from `store-app.js` as a pure async function that
- * takes all inputs explicitly.
+ * What the store sells: the items of each category with their price and tier. The store window,
+ * the sell tabs, negotiations and the stock defaults all read this list, so that they agree.
  */
 
 import { PRICE_DATA, PACK_MAPPING } from "./price-data.js";
-import { extractPriceFromDescription, getOriginalName } from "./store-utils.js";
-import { cleanDescriptionString } from "./item-display.js";
+import { MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE, CUSTOM_TAB } from "./store-constants.js";
+import { extractPriceFromDescription, getItemTier, getOriginalName, getValidItemTypes } from "./store-utils.js";
+
+const loadPack = async id => game.packs.get(id)?.getDocuments() ?? [];
 
 /**
- * @param {Object} opts
- * @param {number} opts.priceMod - Global price modifier (percentage / 100)
- * @param {Object} opts.priceOverrides - Manual price overrides, keyed by item name
- * @param {boolean} opts.useDefaultCompendiums - Whether default system compendiums are active
- * @param {Array} opts.customCompendiums - Custom per-category compendium config objects
- * @param {Array} opts.customTabCompendiums - Custom tab compendium pack IDs
- * @returns {Promise<Map<string, {basePrice: number, img: string, uuid: string, description: string}>>}
+ * The items of a category as the store lists them, before sales and vendor modifiers. Hidden items
+ * and tiers are included: hiding something from the store does not change what it is worth.
+ * @param {string} category - Key of a standard category or of the Custom Tab
+ * @param {(id: string) => Promise<Item[]>} [load] - Reads a compendium
+ * @returns {Promise<{doc: Item, price: number, listPrice: number, tier: number}[]>} `listPrice` is
+ *   the price without the GM's override
  */
-export async function buildStoreCatalogIndex({ priceMod, priceOverrides, useDefaultCompendiums, customCompendiums, customTabCompendiums }) {
+export async function getCategoryItems(category, load = loadPack) {
+    const setting = key => game.settings.get(MODULE_ID, key);
+    const overrides = setting("priceOverrides");
+    const withOverride = (doc, listPrice, tier) => ({ doc, price: overrides[doc.name] ?? listPrice, listPrice, tier });
+
+    if (category === CUSTOM_TAB) {
+        const packs = await Promise.all(setting("customTabCompendiums").map(id => load(id)));
+        const types = getValidItemTypes();
+        const names = new Set();
+        return packs.flat()
+            .filter(doc => types.includes(doc.type) && !names.has(doc.name) && names.add(doc.name))
+            // The global multiplier is for the standard categories: these prices are the GM's own.
+            .map(doc => withOverride(doc, extractPriceFromDescription(doc), getItemTier(doc)));
+    }
+
+    const systemPack = setting("useDefaultCompendiums") ? PACK_MAPPING[category] : null;
+    const customPacks = setting("customCompendiums").filter(custom => custom.category === category);
+    const packs = await Promise.all([systemPack, ...customPacks.map(custom => custom.pack)].map(id => load(id)));
+    const multiplier = setting("priceModifier") / 100;
+    const items = [];
+    for (const doc of packs.flat()) {
+        if (doc.type !== CATEGORY_ITEM_TYPE[category]) continue;
+        if (doc.type === "weapon" && !!doc.system.secondary !== (category === "Secondary Weapons")) continue;
+
+        const known = PRICE_DATA[category][getOriginalName(doc)];
+        // One system compendium serves several categories, and the price table tells them apart.
+        if (!known && doc.pack === systemPack) continue;
+        const listPrice = Math.ceil((known?.price ?? extractPriceFromDescription(doc)) * multiplier);
+        items.push(withOverride(doc, listPrice, known?.tier ?? getItemTier(doc)));
+    }
+    return items;
+}
+
+/**
+ * Every item of the store by name, which is how an actor's items are matched to it. A name found at
+ * two prices counts at the lowest, so that nothing sells for more than it costs.
+ * @returns {Promise<Map<string, {doc: Item, price: number}>>}
+ */
+export async function buildStoreCatalogIndex() {
+    const packs = new Map();
+    const loadOnce = id => {
+        if (!packs.has(id)) packs.set(id, loadPack(id));
+        return packs.get(id);
+    };
+    const categories = [...STANDARD_CATEGORIES.map(category => category.key), CUSTOM_TAB];
+    const lists = await Promise.all(categories.map(category => getCategoryItems(category, loadOnce)));
+
     const catalog = new Map();
-    const seenNames = new Set();
-
-    // --- Default system compendiums (standard category packs) ---
-    if (useDefaultCompendiums) {
-        const defaultPackIds = [...new Set(Object.values(PACK_MAPPING))];
-        const results = await Promise.all(
-            defaultPackIds.map(id => game.packs.get(id)?.getDocuments() ?? Promise.resolve([]))
-        );
-        for (const docs of results) {
-            for (const doc of docs) {
-                if (seenNames.has(doc.name)) continue;
-                seenNames.add(doc.name);
-
-                const originalName = getOriginalName(doc);
-                let basePrice = 0;
-                // Search all category price tables; items can appear under multiple keys
-                for (const catKey of Object.keys(PRICE_DATA)) {
-                    if (PRICE_DATA[catKey][originalName]) {
-                        basePrice = Math.ceil(PRICE_DATA[catKey][originalName].price * priceMod);
-                        break;
-                    }
-                }
-                if (priceOverrides.hasOwnProperty(doc.name)) basePrice = priceOverrides[doc.name];
-
-                const rawDesc = String(doc.system.description ?? "");
-                catalog.set(doc.name, { basePrice, img: doc.img, uuid: doc.uuid, description: cleanDescriptionString(rawDesc) });
-            }
-        }
+    for (const item of lists.flat()) {
+        const known = catalog.get(item.doc.name);
+        if (!known || item.price < known.price) catalog.set(item.doc.name, item);
     }
-
-    // --- Custom category compendiums + custom tab compendiums ---
-    const customCategoryPackIds = (customCompendiums || [])
-        .filter(c => c?.pack)
-        .map(c => c.pack);
-    const customTabPackIds = (customTabCompendiums || [])
-        .filter(p => p?.trim());
-    const allCustomPackIds = [...new Set([...customCategoryPackIds, ...customTabPackIds])];
-
-    const customResults = await Promise.all(
-        allCustomPackIds.map(id => game.packs.get(id)?.getDocuments() ?? Promise.resolve([]))
-    );
-    for (const docs of customResults) {
-        for (const doc of docs) {
-            if (seenNames.has(doc.name)) continue;
-            seenNames.add(doc.name);
-
-            let basePrice = extractPriceFromDescription(doc);
-            if (priceOverrides.hasOwnProperty(doc.name)) basePrice = priceOverrides[doc.name];
-
-            // Custom packs are not type-filtered and may hold other modules' item types, whose
-            // description can be a { value } object rather than Daggerheart's HTML string.
-            const rawDescCustom = String(foundry.utils.getProperty(doc, "system.description.value") ||
-                                        foundry.utils.getProperty(doc, "system.description") || "");
-            catalog.set(doc.name, { basePrice, img: doc.img, uuid: doc.uuid, description: cleanDescriptionString(rawDescCustom) });
-        }
-    }
-
     return catalog;
 }

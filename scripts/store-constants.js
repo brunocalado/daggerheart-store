@@ -49,6 +49,17 @@ export const STANDARD_CATEGORIES = [
     { id: "loot", label: "Loot", key: "Loot" }
 ];
 
+/** Key of the GM's own category, whose compendiums can mix every item type */
+export const CUSTOM_TAB = "CustomTab";
+
+/** Names of the tiers, by number */
+export const TIER_LABELS = {
+    1: "Tier 1 / Common",
+    2: "Tier 2 / Uncommon",
+    3: "Tier 3 / Rare",
+    4: "Tier 4 / Legendary"
+};
+
 /** Maps category keys to the Foundry item type expected in that category */
 export const CATEGORY_ITEM_TYPE = {
     "Primary Weapons": "weapon",
@@ -87,7 +98,7 @@ export const CATEGORY_ICONS = {
     "Potions": "fa-flask-round-potion",
     "Consumables": "fa-utensils",
     "Loot": "fa-gem",
-    "CustomTab": "fa-store"
+    [CUSTOM_TAB]: "fa-store"
 };
 
 /** Everything that makes one store different from another: saved in profiles and in exports. */
@@ -119,13 +130,13 @@ export const OBJECT_SETTINGS = [
 /** Settings stored as arrays (used for merge logic during import) */
 export const ARRAY_SETTINGS = ["customCompendiums", "customTabCompendiums"];
 
-/** Vendor relationship levels with labels and price direction metadata */
+/** Vendor relationship levels, and whether each raises or lowers prices */
 export const VENDOR_RELATION_LEVELS = [
-    { level: -2, label: "Hostile",     direction: "up"   },
-    { level: -1, label: "Distrustful", direction: "up"   },
-    { level:  0, label: "Neutral",     direction: "none" },
-    { level:  1, label: "Friendly",    direction: "down" },
-    { level:  2, label: "Allied",      direction: "down" },
+    { level: -2, label: "Hostile",     direction: "up",   emoji: "\u{1F621}", color: "#e74c3c" },
+    { level: -1, label: "Distrustful", direction: "up",   emoji: "\u{1F612}", color: "#e67e22" },
+    { level:  0, label: "Neutral",     direction: "none", emoji: "\u{1F610}", color: "#95a5a6" },
+    { level:  1, label: "Friendly",    direction: "down", emoji: "\u{1F60A}", color: "#27ae60" },
+    { level:  2, label: "Allied",      direction: "down", emoji: "\u{1F91D}", color: "#2980b9" }
 ];
 
 /** Flag keys for per-item store metadata stored in flags.daggerheart-store.* */

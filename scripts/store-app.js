@@ -6,31 +6,30 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import { PRICE_DATA, PACK_MAPPING } from "./price-data.js";
 import { StockManager } from "./stock-manager.js";
 import { StoreConfig } from "./store-config.js";
 import { StoreRandomizer } from "./store-randomizer.js";
 import {
-    MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE, SELL_TAB, PARTY_SELL_TAB, STORE_FLAGS,
-    NEGOTIATION_FLAG_KEY, PROFILE_SETTINGS
+    MODULE_ID, STANDARD_CATEGORIES, CUSTOM_TAB, SELL_TAB, PARTY_SELL_TAB, TIER_LABELS,
+    VENDOR_RELATION_LEVELS, NEGOTIATION_FLAG_KEY, PROFILE_SETTINGS
 } from "./store-constants.js";
 import {
-    getValidItemTypes, getItemTier, extractPriceFromDescription, getItemHeader,
-    getOriginalName, getSystemCurrency, formatPrice, getActorWealth, deductGold, addGold,
+    getValidItemTypes, getItemHeader, getSystemCurrency, formatPrice, getActorWealth, deductGold, addGold,
     getChatWhisperRecipients, buildChatCard,
     getEpicTextColor, getEpicBgColor,
     showStoreDialog, readDialogForm, CANCEL_BUTTON, getUnidentifiedDisplayData, getPartyActor
 } from "./store-utils.js";
 import { queryDepositToParty, queryWithdrawFromParty, queryStartNegotiation, queryActOnNegotiation } from "./socket.js";
 import { buyItem, sellItem, describeFailure } from "./transactions.js";
-import { cleanDescriptionString } from "./item-display.js";
+import { cleanDescriptionString, getItemDescription } from "./item-display.js";
 import {
     getWeaponSummary, getArmorSummary, buildTooltipContent
 } from "./item-stats.js";
 import {
-    isComparableCategory, getEquippedItem, buildComparisonData
+    getCompareCategory, getEquippedItem, buildComparisonData
 } from "./item-comparison.js";
-import { buildStoreCatalogIndex } from "./item-catalog.js";
+import { buildStoreCatalogIndex, getCategoryItems } from "./item-catalog.js";
+import { getBuyPrice, getSellPrice } from "./vendor-pricing.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 const { escapeHTML } = foundry.utils;
@@ -206,77 +205,29 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         await foundry.documents.ChatMessage.create(chatData);
     }
 
-    // --- Item Data Builder (shared between standard and custom tab) ---
-
     /**
-     * Builds the template data object for a single store item.
-     * Centralizes the 25+ field item object to avoid duplication between standard and custom tab loops.
-     * @param {Object} doc - The item document
-     * @param {Object} opts - Contextual options for building the item
-     * @returns {Object} Item data for the template
+     * The template data of one item for sale.
+     * @param {Item} doc
+     * @param {Object} opts - The item's entry in the catalog, its `compareCategory`, and the
+     *   settings and user data that are the same for every row
+     * @returns {Object}
      */
     _buildItemData(doc, opts) {
         const {
-            basePrice, isOverridden, isGM, userActor, hasActor, userGold, partyGold,
-            hasPartyActor, saleItems, saleDiscount, sellRatio, hiddenItems, blockedSaleItems,
-            blockedPurchaseItems, lockedItems, epicItems, epicIcon, epicColor, epicLabel,
-            epicEffect, stockEnabled, showStockQuantity, bestTraits, favoritedItems = {},
-            canCompare = false, hasEquippedItem = false, compareCategory = null,
-            header = null, tier = null
+            price, listPrice, tier, compareCategory, isGM, userActor, userGold, partyGold,
+            hasPartyActor, saleItems, hiddenItems, blockedSaleItems, blockedPurchaseItems, lockedItems,
+            epicItems, epicIcon, epicColor, epicLabel, epicEffect, bestTraits, favoritedItems
         } = opts;
 
-        const isHidden = hiddenItems[doc.name];
-        const isSaleBlocked = blockedSaleItems[doc.name];
+        const finalPrice = getBuyPrice(doc.name, price, isGM ? null : userActor);
         const isPurchaseBlocked = blockedPurchaseItems[doc.name];
-        let hasItem = false;
-        if (hasActor && userActor.items) {
-            hasItem = userActor.items.some(i => i.name === doc.name);
-        }
-        const canSell = hasItem && !isSaleBlocked;
-
-        const isSale = saleItems[doc.name];
-        let finalPrice = basePrice;
-        if (isSale) finalPrice = Math.ceil(basePrice * (1 - saleDiscount / 100));
-
-        const sellPrice = Math.floor(basePrice * sellRatio);
-
-        // Vendor relationship modifier — applied after sale modifier, only for non-GM players
-        const isGMUser = game.user.isGM;
-        if (!isGMUser && hasActor && userActor) {
-            const relationships = game.settings.get(MODULE_ID, "vendorRelationships") || {};
-            const relationLevels = game.settings.get(MODULE_ID, "vendorRelationLevels") || {};
-            const level = relationships[userActor.id] ?? 0;
-            if (level !== 0) {
-                const pct = parseInt(relationLevels[String(level)]) || 0;
-                const multiplier = level < 0 ? (1 + pct / 100) : (1 - pct / 100);
-                finalPrice = Math.ceil(finalPrice * multiplier);
-            }
-        }
-
-        // Presence modifier — applied after relationship modifier, non-GM players only
-        if (!isGMUser && hasActor && userActor) {
-            const presenceEnabled = game.settings.get(MODULE_ID, "vendorPresenceEnabled");
-            if (presenceEnabled) {
-                const presenceModifier = game.settings.get(MODULE_ID, "vendorPresenceModifier") ?? 1.5;
-                const presenceValue = foundry.utils.getProperty(userActor, "system.traits.presence.value") ?? 0;
-                if (presenceValue !== 0 && presenceModifier > 0) {
-                    const presencePct = presenceValue * presenceModifier;
-                    const presenceMultiplier = 1 - (presencePct / 100);
-                    finalPrice = Math.ceil(finalPrice * presenceMultiplier);
-                    finalPrice = Math.max(1, finalPrice);
-                }
-            }
-        }
-
-        const canAffordPersonal = userGold >= finalPrice;
-        const canBuyPersonal = hasActor && canAffordPersonal && !isPurchaseBlocked;
-        const combinedWealth = partyGold + userGold;
-        const canBuyParty = hasPartyActor && hasActor && (combinedWealth >= finalPrice) && !isPurchaseBlocked;
+        const canBuyPersonal = !!userActor && userGold >= finalPrice && !isPurchaseBlocked;
+        const canBuyParty = !!userActor && hasPartyActor && partyGold + userGold >= finalPrice && !isPurchaseBlocked;
 
         // Resolve masked display values for dh-unidentified integration.
         // Internal lookups (hiddenItems, blockedSaleItems, etc.) intentionally use doc.name so
         // GM-side visibility rules still target the real item name.
-        const { isUnidentified, name: displayName, img: displayImg } = getUnidentifiedDisplayData(doc);
+        const { isUnidentified, name: displayName, img: displayImg, maskedDescription } = getUnidentifiedDisplayData(doc);
         // Anything that comes from the item's stats would tell a player what it is.
         const statsHidden = isUnidentified && !isGM;
 
@@ -285,7 +236,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         else if (!statsHidden && doc.type === "armor") itemSummary = getArmorSummary(doc);
 
         let isRecommended = false;
-        if (hasActor && !isGM && !statsHidden && doc.type === "weapon") {
+        if (userActor && !isGM && !statsHidden && doc.type === "weapon") {
             const itemTrait = String(foundry.utils.getProperty(doc, "system.attack.roll.trait") || "").toLowerCase();
             if (itemTrait && bestTraits.includes(itemTrait)) isRecommended = true;
         }
@@ -295,25 +246,25 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             uuid: doc.uuid,
             name: displayName,
             img: displayImg,
+            description: maskedDescription === null
+                ? buildTooltipContent(doc, getItemDescription(doc))
+                : cleanDescriptionString(maskedDescription),
             price: finalPrice,
-            originalPrice: basePrice,
-            isSale,
-            isHidden: isGM && isHidden,
-            isSaleBlocked: isGM && isSaleBlocked,
+            originalPrice: price,
+            isSale: saleItems[doc.name],
+            isHidden: isGM && hiddenItems[doc.name],
+            isSaleBlocked: isGM && blockedSaleItems[doc.name],
             isPurchaseBlocked: isGM && isPurchaseBlocked,
             isLocked: isGM && lockedItems[doc.name],
-            isOverridden,
+            isOverridden: price !== listPrice,
             canBuyPersonal,
             canBuyParty,
-            canSell,
-            sellPrice,
             itemSummary,
             isRecommended,
-            header,
+            header: getItemHeader(doc),
             tier: statsHidden ? null : tier,
             statsHidden,
-            canCompare,
-            hasEquippedItem: hasEquippedItem && !statsHidden,
+            hasEquippedItem: !isGM && !statsHidden && !!getEquippedItem(userActor, compareCategory),
             compareCategory,
             isEpic: !!epicItems[doc.name],
             epicIcon, epicColor, epicLabel,
@@ -325,200 +276,45 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
     }
 
     /**
-     * Builds the two lists displayed in the player's sell tab.
-     * Iterates the player's inventory using a catalog-first strategy:
-     * 1. Catalog path — item name found in the store catalog; uses catalog price and UUID.
-     * 2. Flag fallback — item not in catalog but has a `price` flag set by the GM and a
-     *    valid item type; priceMod and sellRatio are applied to the flag value.
-     * 3. Unpriced — item not in catalog, no `price` flag, but still of an accepted item
-     *    type (e.g. a weapon created on the fly that the GM hasn't priced yet). Returned
-     *    separately so the UI can list it under its own header with no direct Sell price —
-     *    it can only move through negotiation, where the player proposes their own offer.
-     * Hidden items are intentionally included — hidden ≠ unsellable.
-     * Called from `_prepareContext` when the sell tab is the active one.
-     * @param {Object} opts
-     * @param {Actor} opts.userActor - The player's assigned character
-     * @param {number} opts.sellRatio - Sell price multiplier applied to the base price
-     * @param {Object} opts.blockedSaleItems - Items blocked from selling, keyed by item name
-     * @param {Object} opts.priceOverrides - Manual price overrides, keyed by item name
-     * @param {number} opts.priceMod - Global price modifier applied to both catalog and flag prices
-     * @param {boolean} opts.useDefaultCompendiums - Whether default system compendiums are active
-     * @param {Array} opts.customCompendiums - Custom per-category compendium config objects
-     * @param {Array} opts.customTabCompendiums - Custom tab compendium pack IDs
-     * @returns {Promise<{items: Array, unpriced: Array}>} Alphabetically sorted item lists
+     * An actor's items as the sell tabs list them. Those that nothing gives a price come apart:
+     * they can only be sold by negotiating.
+     * @param {Actor} actor - The player's character or the Party Actor
+     * @returns {Promise<{items: Object[], unpriced: Object[]}>} In alphabetical order
      */
-    async _buildSellTabItems({ userActor, sellRatio, blockedSaleItems, priceOverrides, priceMod, useDefaultCompendiums, customCompendiums, customTabCompendiums }) {
-        const catalogIndex = await buildStoreCatalogIndex({
-            priceMod, priceOverrides, useDefaultCompendiums, customCompendiums, customTabCompendiums
-        });
+    async _buildSellItems(actor) {
+        const catalog = await buildStoreCatalogIndex();
+        const blockedSaleItems = game.settings.get(MODULE_ID, "blockedSaleItems");
+        const validTypes = getValidItemTypes();
 
-        const sellItems = [];
-        const unpricedItems = [];
-        for (const playerItem of userActor.items) {
-            const entry = catalogIndex.get(playerItem.name);
+        const items = [];
+        const unpriced = [];
+        for (const item of actor.items) {
+            if (!validTypes.includes(item.type)) continue;
 
-            if (!entry) {
-                const flagPrice = playerItem.getFlag(MODULE_ID, STORE_FLAGS.price);
-                if (!getValidItemTypes().includes(playerItem.type)) continue;
-
-                const isSaleBlocked = !!blockedSaleItems[playerItem.name];
-                const { name: sellDisplayName, img: sellDisplayImg, maskedDescription: sellMaskedDesc } = getUnidentifiedDisplayData(playerItem);
-
-                if (!flagPrice) {
-                    // No catalog entry and no price flag: sellable only via negotiation.
-                    unpricedItems.push({
-                        name: sellDisplayName,
-                        img: sellDisplayImg,
-                        sellPrice: 0,
-                        noPrice: true,
-                        canSell: !isSaleBlocked,
-                        isSaleBlocked,
-                        viewUuid: playerItem.uuid,
-                        catalogUuid: null,
-                        description: sellMaskedDesc ?? "",
-                        itemId: playerItem.id,
-                        quantity: playerItem.system.quantity ?? 1
-                    });
-                    continue;
-                }
-
-                // Flag-based fallback: item is not in the catalog but was explicitly priced
-                // by the GM via the store price flag.
-                const basePrice = Math.ceil(flagPrice * priceMod);
-                const sellPrice = Math.floor(basePrice * sellRatio);
-
-                sellItems.push({
-                    name: sellDisplayName,
-                    img: sellDisplayImg,
-                    sellPrice,
-                    canSell: !isSaleBlocked,
-                    isSaleBlocked,
-                    viewUuid: playerItem.uuid,
-                    // null UUID → _onSellItem's `stockEnabled && itemUuid` guard skips stock increment
-                    catalogUuid: null,
-                    description: sellMaskedDesc ?? "",
-                    itemId: playerItem.id,
-                    quantity: playerItem.system.quantity ?? 1
-                });
-                continue;
-            }
-
-            const isSaleBlocked = !!blockedSaleItems[playerItem.name];
-            const sellPrice = Math.floor(entry.basePrice * sellRatio);
-
-            const { isUnidentified: sellIsUnidentified, name: sellDisplayName, img: sellDisplayImg, maskedDescription: sellMaskedDesc } = getUnidentifiedDisplayData(playerItem);
-            sellItems.push({
-                name: sellDisplayName,
-                // When unidentified, use only the masked image — entry.img would reveal the real item.
-                // Otherwise, prefer the player's own item image so renamed/reskinned copies look right.
-                img: sellIsUnidentified ? sellDisplayImg : (playerItem.img || entry.img),
-                sellPrice,
-                canSell: !isSaleBlocked,
-                isSaleBlocked,
+            const storeItem = catalog.get(item.name)?.doc;
+            const sellPrice = getSellPrice(item, catalog);
+            const { name, img, maskedDescription } = getUnidentifiedDisplayData(item);
+            (sellPrice === null ? unpriced : items).push({
+                name,
+                img,
+                description: maskedDescription === null
+                    ? (storeItem ? getItemDescription(storeItem) : "")
+                    : cleanDescriptionString(maskedDescription),
+                sellPrice: sellPrice ?? 0,
+                canSell: !blockedSaleItems[item.name],
                 // The icon opens the character's own item: the catalog's copy would show what an
                 // unidentified one really is.
-                viewUuid: playerItem.uuid,
-                // For the stock, in _onSellItem
-                catalogUuid: entry.uuid,
-                description: sellMaskedDesc ?? (entry.description || ""),
-                itemId: playerItem.id,
-                quantity: playerItem.system.quantity ?? 1
+                viewUuid: item.uuid,
+                // For the stock. An item the store does not have has none to go back to.
+                catalogUuid: storeItem?.uuid,
+                itemId: item.id,
+                quantity: item.system.quantity ?? 1
             });
         }
 
-        sellItems.sort((a, b) => a.name.localeCompare(b.name));
-        unpricedItems.sort((a, b) => a.name.localeCompare(b.name));
-        return { items: sellItems, unpriced: unpricedItems };
-    }
-
-    /**
-     * Builds the two lists displayed in the player's Party Inventory tab.
-     * Identical strategy to `_buildSellTabItems` (including the unpriced/negotiation-only
-     * bucket), but iterates the Party Actor's items instead of the player's own character.
-     * @param {Object} opts
-     * @param {Actor} opts.partyActor - The configured Party Actor
-     * @param {number} opts.sellRatio - Sell price multiplier applied to the base price
-     * @param {Object} opts.blockedSaleItems - Items blocked from selling, keyed by item name
-     * @param {Object} opts.priceOverrides - Manual price overrides, keyed by item name
-     * @param {number} opts.priceMod - Global price modifier applied to both catalog and flag prices
-     * @param {boolean} opts.useDefaultCompendiums - Whether default system compendiums are active
-     * @param {Array} opts.customCompendiums - Custom per-category compendium config objects
-     * @param {Array} opts.customTabCompendiums - Custom tab compendium pack IDs
-     * @returns {Promise<{items: Array, unpriced: Array}>} Alphabetically sorted item lists
-     */
-    async _buildPartySellTabItems({ partyActor, sellRatio, blockedSaleItems, priceOverrides, priceMod, useDefaultCompendiums, customCompendiums, customTabCompendiums }) {
-        const catalogIndex = await buildStoreCatalogIndex({
-            priceMod, priceOverrides, useDefaultCompendiums, customCompendiums, customTabCompendiums
-        });
-
-        const sellItems = [];
-        const unpricedItems = [];
-        for (const partyItem of partyActor.items) {
-            const entry = catalogIndex.get(partyItem.name);
-
-            if (!entry) {
-                const flagPrice = partyItem.getFlag(MODULE_ID, STORE_FLAGS.price);
-                if (!getValidItemTypes().includes(partyItem.type)) continue;
-
-                const isSaleBlocked = !!blockedSaleItems[partyItem.name];
-                const { name: sellDisplayName, img: sellDisplayImg, maskedDescription: sellMaskedDesc } = getUnidentifiedDisplayData(partyItem);
-
-                if (!flagPrice) {
-                    unpricedItems.push({
-                        name: sellDisplayName,
-                        img: sellDisplayImg,
-                        sellPrice: 0,
-                        noPrice: true,
-                        canSell: !isSaleBlocked,
-                        isSaleBlocked,
-                        viewUuid: partyItem.uuid,
-                        catalogUuid: null,
-                        description: sellMaskedDesc ?? "",
-                        itemId: partyItem.id,
-                        quantity: partyItem.system.quantity ?? 1
-                    });
-                    continue;
-                }
-
-                const basePrice = Math.ceil(flagPrice * priceMod);
-                const sellPrice = Math.floor(basePrice * sellRatio);
-
-                sellItems.push({
-                    name: sellDisplayName,
-                    img: sellDisplayImg,
-                    sellPrice,
-                    canSell: !isSaleBlocked,
-                    isSaleBlocked,
-                    viewUuid: partyItem.uuid,
-                    catalogUuid: null,
-                    description: sellMaskedDesc ?? "",
-                    itemId: partyItem.id,
-                    quantity: partyItem.system.quantity ?? 1
-                });
-                continue;
-            }
-
-            const isSaleBlocked = !!blockedSaleItems[partyItem.name];
-            const sellPrice = Math.floor(entry.basePrice * sellRatio);
-
-            const { isUnidentified: sellIsUnidentified, name: sellDisplayName, img: sellDisplayImg, maskedDescription: sellMaskedDesc } = getUnidentifiedDisplayData(partyItem);
-            sellItems.push({
-                name: sellDisplayName,
-                img: sellIsUnidentified ? sellDisplayImg : (partyItem.img || entry.img),
-                sellPrice,
-                canSell: !isSaleBlocked,
-                isSaleBlocked,
-                viewUuid: partyItem.uuid,
-                catalogUuid: entry.uuid,
-                description: sellMaskedDesc ?? (entry.description || ""),
-                itemId: partyItem.id,
-                quantity: partyItem.system.quantity ?? 1
-            });
-        }
-
-        sellItems.sort((a, b) => a.name.localeCompare(b.name));
-        unpricedItems.sort((a, b) => a.name.localeCompare(b.name));
-        return { items: sellItems, unpriced: unpricedItems };
+        items.sort((a, b) => a.name.localeCompare(b.name));
+        unpriced.sort((a, b) => a.name.localeCompare(b.name));
+        return { items, unpriced };
     }
 
     /**
@@ -542,15 +338,6 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             else if (qty <= 5) stockStatus = "low";
         }
         return { stockQuantity, stockStatus, stockUnlimited, stockEnabled: true, showStockQty: showStockQuantity };
-    }
-
-    /**
-     * Returns the store header for an item, read from flags via the shared helper.
-     * @param {Object} item - The item document
-     * @returns {string|null}
-     */
-    _extractHeaderTag(item) {
-        return getItemHeader(item);
     }
 
     /**
@@ -653,41 +440,23 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const vendorImage = game.settings.get(MODULE_ID, "vendorImage") ?? "";
         const vendorDescription = game.settings.get(MODULE_ID, "vendorDescription") ?? "";
 
-        let vendorRelationLabel = "";
-        let vendorRelationColor = "#95a5a6";
-        if (!isGM && userActor) {
-            const relationships  = game.settings.get(MODULE_ID, "vendorRelationships") || {};
-            const relationLevels = game.settings.get(MODULE_ID, "vendorRelationLevels")  || {};
-            const level = relationships[userActor.id] ?? 0;
-            const RELATION_DISPLAY = {
-                "-2": { label: "Hostile",      emoji: "\u{1F621}", color: "#e74c3c" },
-                "-1": { label: "Distrustful",  emoji: "\u{1F612}", color: "#e67e22" },
-                "0":  { label: "Neutral",      emoji: "\u{1F610}", color: "#95a5a6" },
-                "1":  { label: "Friendly",     emoji: "\u{1F60A}", color: "#27ae60" },
-                "2":  { label: "Allied",       emoji: "\u{1F91D}", color: "#2980b9" }
-            };
-            const rel = RELATION_DISPLAY[String(level)] ?? RELATION_DISPLAY["0"];
-            vendorRelationLabel = `${rel.emoji} ${rel.label}`;
-            vendorRelationColor = rel.color;
-        }
+        const relationLevel = game.settings.get(MODULE_ID, "vendorRelationships")[userActor?.id] ?? 0;
+        const relation = isGM || !userActor
+            ? null
+            : VENDOR_RELATION_LEVELS.find(({ level }) => level === Number(relationLevel));
 
         Object.assign(context, {
             vendorName,
             vendorImage,
             vendorDescription,
-            vendorRelationLabel,
-            vendorRelationColor,
+            vendorRelationLabel: relation ? `${relation.emoji} ${relation.label}` : "",
+            vendorRelationColor: relation?.color,
             hasVendorIdentity: !!vendorName
         });
 
         // Load all needed settings once
-        const priceMod = game.settings.get(MODULE_ID, "priceModifier") / 100;
-        const sellRatio = game.settings.get(MODULE_ID, "sellRatio");
         const allowedTiers = game.settings.get(MODULE_ID, "allowedTiers");
         const hiddenCategories = game.settings.get(MODULE_ID, "hiddenCategories");
-        const customCompendiums = game.settings.get(MODULE_ID, "customCompendiums") || [];
-        const priceOverrides = game.settings.get(MODULE_ID, "priceOverrides") || {};
-        const saleDiscount = game.settings.get(MODULE_ID, "saleDiscount");
         const saleItems = game.settings.get(MODULE_ID, "saleItems") || {};
         const hiddenItems = game.settings.get(MODULE_ID, "hiddenItems") || {};
         const blockedSaleItems = game.settings.get(MODULE_ID, "blockedSaleItems") || {};
@@ -715,11 +484,9 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
         // Shared options object for _buildItemData
         const sharedOpts = {
-            isGM, userActor, hasActor, userGold, partyGold, hasPartyActor,
-            saleItems, saleDiscount, sellRatio, hiddenItems, blockedSaleItems,
-            blockedPurchaseItems, lockedItems, epicItems, epicIcon, epicColor,
-            epicLabel, epicEffect, stockEnabled, showStockQuantity, bestTraits,
-            favoritedItems: this.favoritedItems
+            isGM, userActor, userGold, partyGold, hasPartyActor, saleItems, hiddenItems, blockedSaleItems,
+            blockedPurchaseItems, lockedItems, epicItems, epicIcon, epicColor, epicLabel, epicEffect,
+            bestTraits, favoritedItems: this.favoritedItems
         };
 
         let categories = foundry.utils.deepClone(STANDARD_CATEGORIES);
@@ -727,11 +494,10 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const customTabCompendiums = game.settings.get(MODULE_ID, "customTabCompendiums") || [];
         const customTabName = game.settings.get(MODULE_ID, "customTabName");
         const customTabTierGroup = game.settings.get(MODULE_ID, "customTabTierGroup");
-        const useDefaultCompendiums = game.settings.get(MODULE_ID, "useDefaultCompendiums");
 
         const hasCustomTab = customTabCompendiums.some(p => p && p.trim() !== "");
         if (hasCustomTab) {
-            categories.push({ id: "custom-tab", label: customTabName || "General", key: "CustomTab" });
+            categories.push({ id: "custom-tab", label: customTabName || "General", key: CUSTOM_TAB });
         }
 
         categories = categories.filter(c => !hiddenCategories[c.key]);
@@ -766,285 +532,54 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 continue;
             }
 
-            // Sell tab: inventory-centric — iterates the player's items and cross-references
-            // against all configured store compendiums, including hidden ones.
             if (cat.id === "sell") {
-                const { items: sellItems, unpriced: sellItemsUnpriced } = await this._buildSellTabItems({
-                    userActor, sellRatio, blockedSaleItems, priceOverrides,
-                    priceMod, useDefaultCompendiums, customCompendiums, customTabCompendiums
-                });
-                context.sellItems = sellItems;
-                context.sellItemsUnpriced = sellItemsUnpriced;
-                context.tabs["sell"] = [];
+                const { items, unpriced } = await this._buildSellItems(userActor);
+                context.sellItems = items;
+                context.sellItemsUnpriced = unpriced;
+                context.tabs[cat.id] = [];
                 continue;
             }
 
-            // Party inventory tab: same catalog-first strategy as the sell tab,
-            // but iterating the Party Actor's items instead of the player's own.
             if (cat.id === "party-sell") {
-                const { items: partySellItems, unpriced: partySellItemsUnpriced } = await this._buildPartySellTabItems({
-                    partyActor, sellRatio, blockedSaleItems, priceOverrides,
-                    priceMod, useDefaultCompendiums, customCompendiums, customTabCompendiums
+                const { items, unpriced } = await this._buildSellItems(partyActor);
+                context.partySellItems = items;
+                context.partySellItemsUnpriced = unpriced;
+                context.tabs[cat.id] = [];
+                continue;
+            }
+
+            const isCustomTab = cat.key === CUSTOM_TAB;
+            const visibleTiers = allowedTiers[cat.key] || { 1: true, 2: true, 3: true, 4: true };
+            const rows = [];
+            for (const { doc, price, listPrice, tier } of await getCategoryItems(cat.key)) {
+                if (hiddenItems[doc.name] && !isGM) continue;
+                if (!isCustomTab && !visibleTiers[tier]) continue;
+
+                rows.push({
+                    ...this._buildItemData(doc, {
+                        ...sharedOpts, price, listPrice, tier,
+                        compareCategory: isCustomTab ? getCompareCategory(doc) : cat.id
+                    }),
+                    ...await this._getStockFields(doc.uuid, stockEnabled, showStockQuantity)
                 });
-                context.partySellItems = partySellItems;
-                context.partySellItemsUnpriced = partySellItemsUnpriced;
-                context.tabs["party-sell"] = [];
-                continue;
             }
-
-            if (cat.id === "custom-tab") {
-                const customItems = [];
-                const seenNames = new Set();
-
-                const validPackIds = customTabCompendiums.filter(p => p && p.trim() !== "");
-
-                const customPackResults = await Promise.all(
-                    validPackIds.map(async (packId) => {
-                        const pack = game.packs.get(packId);
-                        if (!pack) return null;
-                        const docs = await pack.getDocuments();
-                        return { docs };
-                    })
-                );
-
-                for (const result of customPackResults) {
-                    if (!result) continue;
-                    const { docs } = result;
-
-                    for (const doc of docs) {
-                        if (!getValidItemTypes().includes(doc.type)) continue;
-                        if (seenNames.has(doc.name)) continue;
-                        seenNames.add(doc.name);
-
-                        if (hiddenItems[doc.name] && !isGM) continue;
-
-                        const cleanBasePrice = extractPriceFromDescription(doc);
-                        let basePrice = cleanBasePrice;
-                        let isOverridden = false;
-
-                        if (priceOverrides.hasOwnProperty(doc.name)) {
-                            basePrice = priceOverrides[doc.name];
-                            isOverridden = (basePrice !== cleanBasePrice);
-                        }
-
-                        const header = this._extractHeaderTag(doc);
-
-                        // Determine tier for grouping via flag-based helper
-                        const itemTier = getItemTier(doc);
-
-                        // Per-item comparison (custom tab items can be any type)
-                        let canCompare = false;
-                        let hasEquippedItem = false;
-                        let compareCategory = null;
-                        if (!isGM && hasActor) {
-                            if (doc.type === "weapon") {
-                                const isSecondary = foundry.utils.getProperty(doc, "system.secondary") === true;
-                                compareCategory = isSecondary ? "secondary" : "primary";
-                                canCompare = true;
-                                hasEquippedItem = !!getEquippedItem(userActor, compareCategory);
-                            } else if (doc.type === "armor") {
-                                compareCategory = "armors";
-                                canCompare = true;
-                                hasEquippedItem = !!getEquippedItem(userActor, compareCategory);
-                            }
-                        }
-
-                        const stockFields = await this._getStockFields(doc.uuid, stockEnabled, showStockQuantity);
-                        const itemData = this._buildItemData(doc, {
-                            ...sharedOpts, basePrice, isOverridden, header, tier: itemTier,
-                            canCompare, hasEquippedItem, compareCategory
-                        });
-                        // Use masked description when dh-unidentified marks this item as unidentified.
-                        const { maskedDescription: customTabMaskedDesc } = getUnidentifiedDisplayData(doc);
-                        if (customTabMaskedDesc !== null) {
-                            itemData.description = cleanDescriptionString(customTabMaskedDesc);
-                        } else {
-                            // extraItemTypes come from other modules, whose description can be a
-                            // { value } object rather than Daggerheart's HTML string.
-                            const rawDesc = String(foundry.utils.getProperty(doc, "system.description.value") ||
-                                                   foundry.utils.getProperty(doc, "system.description") || "");
-                            itemData.description = buildTooltipContent(doc, cleanDescriptionString(rawDesc));
-                        }
-                        Object.assign(itemData, stockFields);
-
-                        customItems.push(itemData);
-                    }
-                }
-
-                // Group custom items
-                const groups = this._groupCustomItems(customItems, customTabTierGroup);
-                context.tabs[cat.id] = isGM ? this._separateHiddenGroup(groups, true) :
-                    (groups.length > 0 ? groups : [{ id: "all", label: "", items: [] }]);
-                continue;
-            }
-
-            // Standard category processing
-            const tierGroups = {
-                1: { id: 1, label: "Tier 1 / Common", items: [] },
-                2: { id: 2, label: "Tier 2 / Uncommon", items: [] },
-                3: { id: 3, label: "Tier 3 / Rare", items: [] },
-                4: { id: 4, label: "Tier 4 / Legendary", items: [] }
-            };
-            // Unidentified items, for a player: their tier is one of the things they do not know.
-            const untieredItems = [];
-
-            const packsToScan = [];
-            if (useDefaultCompendiums && PACK_MAPPING[cat.key]) packsToScan.push({ id: PACK_MAPPING[cat.key], isDefault: true });
-            customCompendiums.forEach(custom => {
-                if (custom.category === cat.key) packsToScan.push({ id: custom.pack, isDefault: false });
-            });
-
-            const catConfig = allowedTiers[cat.key] || {1:true, 2:true, 3:true, 4:true};
-            const priceList = PRICE_DATA[cat.key] || {};
-
-            const packResults = await Promise.all(
-                packsToScan.map(async (packInfo) => {
-                    const pack = game.packs.get(packInfo.id);
-                    if (!pack) return null;
-                    const docs = await pack.getDocuments();
-                    return { packInfo, docs };
-                })
-            );
-
-            for (const result of packResults) {
-                if (!result) continue;
-                const { packInfo, docs } = result;
-
-                for (const doc of docs) {
-                    if (!packInfo.isDefault) {
-                        const expectedType = CATEGORY_ITEM_TYPE[cat.key];
-                        if (expectedType && doc.type !== expectedType) continue;
-                    }
-
-                    if (doc.type === "weapon") {
-                        const isSecondary = foundry.utils.getProperty(doc, "system.secondary") === true;
-                        if (isSecondary && cat.key !== "Secondary Weapons") continue;
-                        if (!isSecondary && cat.key === "Secondary Weapons") continue;
-                    }
-
-                    if (hiddenItems[doc.name] && !isGM) continue;
-
-                    let cleanBasePrice = 0;
-                    let basePrice = 0;
-                    let tier = 1;
-                    let knownItem = false;
-
-                    const originalName = getOriginalName(doc);
-                    if (priceList.hasOwnProperty(originalName)) {
-                        cleanBasePrice = Math.ceil(priceList[originalName].price * priceMod);
-                        basePrice = cleanBasePrice;
-                        tier = priceList[originalName].tier;
-                        knownItem = true;
-                    }
-
-                    if (packInfo.isDefault && !knownItem) continue;
-
-                    if (!packInfo.isDefault) {
-                        knownItem = true;
-                        if (!priceList.hasOwnProperty(originalName)) {
-                             tier = getItemTier(doc);
-                             const extracted = extractPriceFromDescription(doc);
-                             if (extracted > 0) {
-                                 cleanBasePrice = Math.ceil(extracted * priceMod);
-                                 basePrice = cleanBasePrice;
-                             }
-                        }
-                    }
-
-                    let isOverridden = false;
-                    if (priceOverrides.hasOwnProperty(doc.name)) {
-                        basePrice = priceOverrides[doc.name];
-                        isOverridden = (basePrice !== cleanBasePrice);
-                    }
-
-                    if (!knownItem) continue;
-                    if (!catConfig[tier]) continue;
-
-                    const header = this._extractHeaderTag(doc);
-
-                    const canCompare = !isGM && hasActor && isComparableCategory(cat.id);
-                    const hasEquippedItem = canCompare && !!getEquippedItem(userActor, cat.id);
-
-                    const stockFields = await this._getStockFields(doc.uuid, stockEnabled, showStockQuantity);
-                    const itemData = this._buildItemData(doc, {
-                        ...sharedOpts, basePrice, isOverridden, header,
-                        canCompare, hasEquippedItem
-                    });
-                    // Use masked description when dh-unidentified marks this item as unidentified.
-                    const { maskedDescription: stdMaskedDesc } = getUnidentifiedDisplayData(doc);
-                    if (stdMaskedDesc !== null) {
-                        itemData.description = cleanDescriptionString(stdMaskedDesc);
-                    } else {
-                        const rawDesc = String(doc.system.description ?? "");
-                        itemData.description = buildTooltipContent(doc, cleanDescriptionString(rawDesc));
-                    }
-                    Object.assign(itemData, stockFields);
-
-                    if (itemData.statsHidden) untieredItems.push(itemData);
-                    else if (tierGroups[tier]) tierGroups[tier].items.push(itemData);
-                }
-            }
-
-            // Build groups with tier + header support
-            const tierLabels = { 1: "Tier 1 / Common", 2: "Tier 2 / Uncommon", 3: "Tier 3 / Rare", 4: "Tier 4 / Legendary" };
-            const groupMap = {};
-
-            for (const tier of [1, 2, 3, 4]) {
-                const items = tierGroups[tier].items;
-                if (items.length === 0) continue;
-
-                const hasHeaders = items.some(i => i.header);
-                if (!hasHeaders) {
-                    items.sort((a, b) => a.name.localeCompare(b.name));
-                    groupMap[`tier-${tier}`] = { id: `tier-${tier}`, label: tierLabels[tier], tier, items };
-                } else {
-                    const noHeaderItems = [];
-                    const headerGroups = {};
-                    for (const item of items) {
-                        if (item.header) {
-                            if (!headerGroups[item.header]) headerGroups[item.header] = [];
-                            headerGroups[item.header].push(item);
-                        } else {
-                            noHeaderItems.push(item);
-                        }
-                    }
-                    if (noHeaderItems.length > 0) {
-                        noHeaderItems.sort((a, b) => a.name.localeCompare(b.name));
-                        groupMap[`tier-${tier}`] = { id: `tier-${tier}`, label: tierLabels[tier], tier, items: noHeaderItems };
-                    }
-                    Object.keys(headerGroups).sort().forEach(header => {
-                        const key = `tier-${tier}-${header}`;
-                        headerGroups[header].sort((a, b) => a.name.localeCompare(b.name));
-                        groupMap[key] = { id: key, label: `${tierLabels[tier]} - ${header}`, tier, items: headerGroups[header] };
-                    });
-                }
-            }
-
-            if (untieredItems.length > 0) {
-                untieredItems.sort((a, b) => a.name.localeCompare(b.name));
-                groupMap["no-tier"] = { id: "no-tier", label: "Other", tier: 5, items: untieredItems };
-            }
-
-            const standardGroups = Object.values(groupMap)
-                .sort((a, b) => a.tier - b.tier || a.label.localeCompare(b.label));
-
-            context.tabs[cat.id] = isGM ? this._separateHiddenGroup(standardGroups, true) : standardGroups;
+            context.tabs[cat.id] = this._separateHiddenGroup(this._groupItems(rows, !isCustomTab || customTabTierGroup), isGM);
         }
 
         return context;
     }
 
     /**
-     * Groups custom tab items into tier/header groups.
-     * @param {Array} items - The custom items array
+     * Groups a category's rows by tier and header. A row without a tier is an unidentified item, for
+     * a player: its tier is one of the things they do not know.
+     * @param {Array} items - The rows
      * @param {boolean} useTierGrouping - Whether to group by tier
      * @returns {Array} Groups array
      */
-    _groupCustomItems(items, useTierGrouping) {
+    _groupItems(items, useTierGrouping) {
         const groups = [];
 
         if (useTierGrouping) {
-            const tierLabels = { 1: "Tier 1 / Common", 2: "Tier 2 / Uncommon", 3: "Tier 3 / Rare", 4: "Tier 4 / Legendary" };
             const tierGroupMap = {};
             const noTierHeaderGroups = {};
             const noTierNoHeaderItems = [];
@@ -1053,7 +588,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 if (item.tier !== null) {
                     const suffix = item.header ? ` - ${item.header}` : "";
                     const groupKey = `tier-${item.tier}${suffix}`;
-                    const groupLabel = `${tierLabels[item.tier]}${suffix}`;
+                    const groupLabel = `${TIER_LABELS[item.tier]}${suffix}`;
                     if (!tierGroupMap[groupKey]) tierGroupMap[groupKey] = { id: groupKey, label: groupLabel, tier: item.tier, items: [] };
                     tierGroupMap[groupKey].items.push(item);
                 } else if (item.header) {
@@ -1681,9 +1216,10 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         if (isNaN(playerOffer) || playerOffer <= 0) return ui.notifications.warn("Invalid offer amount.");
 
         // Route the write through the GM via query.
-        const queryResult = await queryStartNegotiation({
-            itemUuid, itemId, type, itemSource, basePrice, playerOffer
-        });
+        const category = STANDARD_CATEGORIES.find(({ id }) => id === this.activeTab)?.key ?? CUSTOM_TAB;
+        const queryResult = await queryStartNegotiation(isBuy
+            ? { type, itemUuid, category, playerOffer }
+            : { type, itemId, itemSource, playerOffer });
 
         if (!queryResult.ok) return ui.notifications.error(describeFailure(queryResult.reason));
 

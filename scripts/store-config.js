@@ -6,14 +6,13 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import { PRICE_DATA, PACK_MAPPING } from "./price-data.js";
 import { StockManager } from "./stock-manager.js";
 import {
-    MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE,
+    MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE, CUSTOM_TAB,
     EXCLUDED_SYSTEM_PACKS, CATEGORY_ICONS, VENDOR_RELATION_LEVELS
 } from "./store-constants.js";
 import {
-    getPartyActor, getValidItemTypes, getItemTier, getOriginalName, parseWhole, showStoreDialog
+    getPartyActor, getValidItemTypes, parseWhole, showStoreDialog
 } from "./store-utils.js";
 import {
     getRelationMultiplier, getPresenceMultiplier,
@@ -125,7 +124,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
             allCategories.push({
                 id: "custom-tab",
                 label: customTabName || "General",
-                key: "CustomTab"
+                key: CUSTOM_TAB
             });
         }
 
@@ -862,73 +861,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
             ? categoryDefaults
             : (storeActor?.getFlag(MODULE_ID, `${StockManager.getStockKey()}.categoryDefaults`) || StockManager._getDefaultCategorySettings());
 
-        const useDefaultCompendiums = game.settings.get(MODULE_ID, "useDefaultCompendiums");
-        const itemUuidMap = new Map();
-        for (const packId of (useDefaultCompendiums ? Object.values(PACK_MAPPING) : [])) {
-            const pack = game.packs.get(packId);
-            if (pack) {
-                const docs = await pack.getDocuments();
-                for (const doc of docs) {
-                    itemUuidMap.set(doc.name, doc.uuid);
-                }
-            }
-        }
-
-        const getItemUuid = (itemName) => itemUuidMap.get(itemName) || null;
-
-        const itemCount = await StockManager.batchApplyDefaults(finalDefaults, getItemUuid);
-
-        // Also process custom compendiums (merged compendiums)
-        const customCompendiums = game.settings.get(MODULE_ID, "customCompendiums") || [];
-        let customItemCount = 0;
-
-        if (customCompendiums.length > 0) {
-            const stockItems = storeActor.getFlag(MODULE_ID, `${StockManager.getStockKey()}.items`) || {};
-
-            for (const custom of customCompendiums) {
-                const categoryKey = custom.category;
-                const defaults = finalDefaults[categoryKey];
-                if (!defaults) continue;
-
-                const pack = game.packs.get(custom.pack);
-                if (!pack) continue;
-
-                const docs = await pack.getDocuments();
-                for (const doc of docs) {
-                    const expectedType = CATEGORY_ITEM_TYPE[categoryKey];
-                    if (expectedType && doc.type !== expectedType) continue;
-
-                    if (doc.type === "weapon") {
-                        const isSecondary = foundry.utils.getProperty(doc, "system.secondary") === true;
-                        if (isSecondary && categoryKey !== "Secondary Weapons") continue;
-                        if (!isSecondary && categoryKey === "Secondary Weapons") continue;
-                    }
-
-                    const originalName = getOriginalName(doc);
-                    if (PRICE_DATA[categoryKey]?.[originalName]) continue;
-
-                    const tier = getItemTier(doc);
-                    const qty = defaults[`tier${tier}`] || 0;
-
-                    const key = StockManager.sanitizeKey(doc.uuid);
-                    stockItems[key] = {
-                        stockpile: { q: qty, r: qty, u: false }
-                    };
-                    customItemCount++;
-                }
-            }
-
-            if (customItemCount > 0) {
-                const customStockKey = StockManager.getStockKey();
-                const version = storeActor.getFlag(MODULE_ID, `${customStockKey}.version`) || 1;
-                await storeActor.update({
-                    [`flags.${MODULE_ID}.${customStockKey}.items`]: stockItems,
-                    [`flags.${MODULE_ID}.${customStockKey}.version`]: version + 1
-                });
-            }
-        }
-
-        const totalItems = itemCount + customItemCount;
+        const totalItems = await StockManager.batchApplyDefaults(finalDefaults);
         ui.notifications.info(`Stock defaults applied to ${totalItems} items!`);
         this.render();
     }
@@ -964,7 +897,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
 
         const allKeys = STANDARD_CATEGORIES.map(c => c.key);
         const hasCustomTabEntries = expanded.customTabCompendiums && Object.values(expanded.customTabCompendiums).some(v => typeof v === "string" && v.trim() !== "");
-        if (hasCustomTabEntries) allKeys.push("CustomTab");
+        if (hasCustomTabEntries) allKeys.push(CUSTOM_TAB);
 
         const finalHiddenMap = {};
         allKeys.forEach(key => {

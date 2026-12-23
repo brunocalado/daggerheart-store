@@ -7,6 +7,7 @@
  */
 
 import { queryDecrementStock, queryIncrementStock } from "./socket.js";
+import { getCategoryItems } from "./item-catalog.js";
 import { getPartyActor } from "./store-utils.js";
 
 /**
@@ -231,69 +232,27 @@ export class StockManager {
     }
 
     /**
-     * Batch apply stock defaults - single actor update for all items
-     * @param {Object} categoryDefaults - Default quantities by category/tier
-     * @param {Function} getItemUuid - Function to get item UUID from name and category
-     * @param {Function} progressCallback - Optional callback for progress updates (current, total)
-     * @returns {number} Number of items updated
+     * Sets the stock of every item of the standard categories to its category and tier's default.
+     * @param {Object} categoryDefaults - Default quantities by category and tier
+     * @returns {Promise<number>} Number of items updated
      */
-    static async batchApplyDefaults(categoryDefaults, getItemUuid, progressCallback = null) {
-        if (!game.user.isGM) return 0;
-
+    static async batchApplyDefaults(categoryDefaults) {
         const actor = getPartyActor();
-        if (!actor) return 0;
-
-        const { PRICE_DATA } = await import("./price-data.js");
-
-        // Build all updates in memory first
-        const stockItems = {};
-        let itemCount = 0;
-
-        // Count total items first for progress
-        let totalItems = 0;
-        for (const categoryData of Object.values(PRICE_DATA)) {
-            totalItems += Object.keys(categoryData).length;
-        }
-
-        for (const [categoryKey, categoryData] of Object.entries(PRICE_DATA)) {
-            const defaults = categoryDefaults[categoryKey];
-            if (!defaults) continue;
-
-            for (const [itemName, itemData] of Object.entries(categoryData)) {
-                const tier = itemData.tier;
-                const qty = defaults[`tier${tier}`] || 0;
-                const uuid = getItemUuid ? getItemUuid(itemName, categoryKey) : null;
-
-                if (uuid) {
-                    const key = this.sanitizeKey(uuid);
-                    stockItems[key] = {
-                        stockpile: { q: qty, r: qty, u: false }
-                    };
-                }
-
-                itemCount++;
-
-                // Report progress
-                if (progressCallback) {
-                    progressCallback(itemCount, totalItems);
-                }
+        const items = {};
+        for (const [category, defaults] of Object.entries(categoryDefaults)) {
+            for (const { doc, tier } of await getCategoryItems(category)) {
+                const quantity = defaults[`tier${tier}`] || 0;
+                items[this.sanitizeKey(doc.uuid)] = { stockpile: { q: quantity, r: quantity, u: false } };
             }
         }
 
-        // Single actor update with all items
-        try {
-            const stockKey = this.getStockKey();
-            const version = actor.getFlag(this.MODULE_ID, `${stockKey}.version`) || 1;
-            await actor.update({
-                [`flags.${this.MODULE_ID}.${stockKey}.items`]: stockItems,
-                [`flags.${this.MODULE_ID}.${stockKey}.version`]: version + 1
-            });
-
-            return itemCount;
-        } catch (err) {
-            console.error(`${this.MODULE_ID} | Error in batch apply defaults:`, err);
-            return 0;
-        }
+        const stockKey = this.getStockKey();
+        const version = actor.getFlag(this.MODULE_ID, `${stockKey}.version`) || 1;
+        await actor.update({
+            [`flags.${this.MODULE_ID}.${stockKey}.items`]: items,
+            [`flags.${this.MODULE_ID}.${stockKey}.version`]: version + 1
+        });
+        return Object.keys(items).length;
     }
 
     /**

@@ -49,6 +49,18 @@ export function cleanDescriptionString(descString) {
 }
 
 /**
+ * An item's description, cleaned for a tooltip. Item types of other modules (`extraItemTypes`) can
+ * keep it in a { value } object rather than in Daggerheart's HTML string.
+ *
+ * @param {Item} item
+ * @returns {string}
+ */
+export function getItemDescription(item) {
+    const description = item.system.description;
+    return cleanDescriptionString(String(description?.value ?? description ?? ""));
+}
+
+/**
  * Localized text of a Daggerheart config entry (`CONFIG.DH.*`), e.g. a trait or range label.
  * Built-in entries hold i18n keys; homebrew ones (damage type names) hold plain text, which
  * localize() returns unchanged. An id the config does not know comes back as-is.
