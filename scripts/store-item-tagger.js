@@ -6,12 +6,41 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import { MODULE_ID, VALID_ITEM_TYPES, STORE_FLAGS } from "./store-constants.js";
+import { MODULE_ID, STORE_FLAGS } from "./store-constants.js";
+import { getValidItemTypes } from "./store-utils.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+const { ForcedDeletion } = foundry.data.operators;
 
 /** Item types whose tier is stored in system.tier, not in module flags */
 const SYSTEM_TIER_TYPES = ["weapon", "armor"];
+
+/**
+ * Update data that writes the store tags of one item. For each tag, undefined leaves it alone and
+ * null clears it.
+ * @param {Item} item
+ * @param {object} tags
+ * @param {number|null} [tags.price]
+ * @param {number|null} [tags.tier]
+ * @param {string|null} [tags.header]
+ * @returns {object}
+ */
+function buildTagUpdate(item, { price, tier, header }) {
+    const flags = {};
+    if (price !== undefined) flags[STORE_FLAGS.price] = price ?? new ForcedDeletion();
+    if (header !== undefined) flags[STORE_FLAGS.header] = header ?? new ForcedDeletion();
+
+    const update = { _id: item.id, flags: { [MODULE_ID]: flags } };
+    if (SYSTEM_TIER_TYPES.includes(item.type)) {
+        // Weapons and armor keep their tier in system.tier, which is never cleared. A tier flag
+        // would win over it in getItemTier(), so one left by an old version goes away here.
+        if (tier) update["system.tier"] = tier;
+        flags[STORE_FLAGS.tier] = new ForcedDeletion();
+    } else if (tier !== undefined) {
+        flags[STORE_FLAGS.tier] = tier ?? new ForcedDeletion();
+    }
+    return update;
+}
 
 /**
  * Store Item Tagger Application
@@ -166,7 +195,7 @@ export class StoreItemTagger extends HandlebarsApplicationMixin(ApplicationV2) {
         const itemPreview = this.element.querySelector(".item-preview");
         if (itemPreview) itemPreview.classList.remove("drag-over");
 
-        const data = foundry.applications.ux.TextEditor.getDragEventData(event);
+        const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
         if (!data?.type) return;
 
         if (data.type === "Item") {
@@ -184,8 +213,9 @@ export class StoreItemTagger extends HandlebarsApplicationMixin(ApplicationV2) {
         const item = await fromUuid(data.uuid);
         if (!item) return;
 
-        if (!VALID_ITEM_TYPES.includes(item.type)) {
-            ui.notifications.warn(`Invalid item type. Only ${VALID_ITEM_TYPES.join(", ")} are allowed.`);
+        const validTypes = getValidItemTypes();
+        if (!validTypes.includes(item.type)) {
+            ui.notifications.warn(`Invalid item type. Only ${validTypes.join(", ")} are allowed.`);
             return;
         }
 
@@ -193,20 +223,12 @@ export class StoreItemTagger extends HandlebarsApplicationMixin(ApplicationV2) {
         this.folderItems = [];
         this.item = item;
 
-        // If weapon/armor has a stale tier flag from before this fix, clean it up silently.
-        if (SYSTEM_TIER_TYPES.includes(item.type)) {
-            const staleFlag = item.getFlag(MODULE_ID, STORE_FLAGS.tier);
-            if (staleFlag !== undefined) {
-                await item.unsetFlag(MODULE_ID, STORE_FLAGS.tier);
-            }
-        }
-
         this._parseTags(item);
         this.render();
     }
 
     /**
-     * Handles a Folder drop — loads immediate children filtered by VALID_ITEM_TYPES
+     * Handles a Folder drop — loads immediate children of the types the store sells
      * and enters folder-batch edit mode. Supports both world folders and compendium folders.
      * No recursion: only the direct children of the dropped folder are loaded.
      * @param {{type: string, uuid: string}} data - Normalized drag event data
@@ -225,10 +247,11 @@ export class StoreItemTagger extends HandlebarsApplicationMixin(ApplicationV2) {
             items = folder.contents.filter(d => d.documentName === "Item");
         }
 
-        const validItems = items.filter(i => VALID_ITEM_TYPES.includes(i.type));
+        const validTypes = getValidItemTypes();
+        const validItems = items.filter(i => validTypes.includes(i.type));
 
         if (!validItems.length) {
-            ui.notifications.warn(`No valid store items found in that folder. Allowed types: ${VALID_ITEM_TYPES.join(", ")}.`);
+            ui.notifications.warn(`No valid store items found in that folder. Allowed types: ${validTypes.join(", ")}.`);
             return;
         }
 
@@ -254,175 +277,64 @@ export class StoreItemTagger extends HandlebarsApplicationMixin(ApplicationV2) {
             const raw = item.system?.tier;
             this.tags.tier = (raw !== undefined && raw !== null && raw !== "") ? parseInt(raw) : null;
         } else {
-            this.tags.tier = item.getFlag(MODULE_ID, STORE_FLAGS.tier) ?? null;
+            // Old versions stored the tier as text; the template compares it with numbers.
+            this.tags.tier = Number(item.getFlag(MODULE_ID, STORE_FLAGS.tier)) || null;
         }
     }
 
     /**
-     * Writes store metadata to item flags. Never touches system.description.
-     * Dispatches to single-item or folder-batch save path based on current mode.
-     * In folder-batch mode, Price and Header each have a mode select:
-     *   - "keep"  → undefined sentinel → field is not written to any item
-     *   - "set"   → value from the paired input is written
-     *   - "clear" → null → the flag is removed from all checked items
-     * In single-item mode, price-mode and header-mode selects are absent, so
-     * formData.get() returns null and the code falls through to the original parsing path.
+     * Writes the form's tags to the loaded item or, in folder-batch mode, to the checked items.
+     * In folder-batch mode, Price and Header have a mode select ("keep", "set" or "clear") and Tier
+     * uses "" to leave it unchanged and "none" to clear it. In single-item mode the mode selects are
+     * absent and an empty field clears the tag.
      * Triggered by the "Save" action button in the tagger form.
      * @param {Event} event - The triggering DOM event
      * @param {HTMLElement} target - The action target element
      */
     async _onSaveTags(event, target) {
+        const batch = this.folderItems.length > 0;
+        let items = this.item ? [this.item] : [];
+        if (batch) {
+            // Checkboxes are DOM state — collect checked UUIDs at save time.
+            const checkedUuids = new Set(
+                [...this.element.querySelectorAll(".folder-item-list input[type=checkbox]:checked")]
+                    .map(cb => cb.dataset.uuid)
+            );
+            items = this.folderItems.filter(i => checkedUuids.has(i.uuid));
+            if (!items.length) {
+                ui.notifications.warn("No items are checked.");
+                return;
+            }
+        }
+        if (!items.length) return;
+
         const formData = new FormData(event.target.closest("form"));
+        const readTag = (mode, value) => {
+            if (mode === "keep") return undefined;
+            return mode === "clear" ? null : value;
+        };
+        const rawPrice = formData.get("price");
+        const rawTier = formData.get("tier");
 
-        // --- Price ---
-        // In single-item mode there is no price-mode select; treat as before.
-        // In batch mode, price-mode drives whether to set, clear, or skip.
-        const priceMode = formData.get("price-mode"); // "keep" | "set" | "clear" | null (single-item)
-        let newPrice;
-        if (priceMode === "keep") {
-            newPrice = undefined; // sentinel: do not touch price
-        } else if (priceMode === "clear") {
-            newPrice = null; // clear the flag
-        } else {
-            // "set" (batch) or no select present (single-item)
-            const raw = formData.get("price");
-            newPrice = raw ? Math.max(0, Math.floor(Number(raw))) : null;
-        }
-
-        // --- Tier (unchanged — already has correct three-state select) ---
-        const newTier = formData.get("tier")?.trim() || null;
-
-        // --- Header ---
-        const headerMode = formData.get("header-mode"); // "keep" | "set" | "clear" | null (single-item)
-        let newHeader;
-        if (headerMode === "keep") {
-            newHeader = undefined; // sentinel: do not touch header
-        } else if (headerMode === "clear") {
-            newHeader = null; // clear the flag
-        } else {
-            // "set" (batch) or no select present (single-item)
-            newHeader = formData.get("header")?.trim() || null;
-        }
-
-        if (this.folderItems.length > 0) {
-            await this._saveFolderTags(newPrice, newTier, newHeader);
-        } else if (this.item) {
-            await this._saveSingleItemTags(newPrice, newTier, newHeader);
-        }
-    }
-
-    /**
-     * Writes tags to the currently loaded single item.
-     * For weapon/armor, tier is written to system.tier; for others, to flags.
-     * @param {number|null} newPrice - Parsed price value, or null to clear
-     * @param {string|null} newTier  - Selected tier string ("1"–"4"), or null to clear
-     * @param {string|null} newHeader - Header string, or null to clear
-     */
-    async _saveSingleItemTags(newPrice, newTier, newHeader) {
-        if (newPrice !== null) {
-            await this.item.setFlag(MODULE_ID, STORE_FLAGS.price, newPrice);
-        } else {
-            await this.item.unsetFlag(MODULE_ID, STORE_FLAGS.price);
-        }
-
-        if (SYSTEM_TIER_TYPES.includes(this.item.type)) {
-            // Weapon/armor: write to system.tier only when a valid tier is selected; never wipe it.
-            if (newTier) {
-                await this.item.update({ "system.tier": parseInt(newTier) });
-            }
-            await this.item.unsetFlag(MODULE_ID, STORE_FLAGS.tier);
-        } else {
-            if (newTier) {
-                await this.item.setFlag(MODULE_ID, STORE_FLAGS.tier, parseInt(newTier));
-            } else {
-                await this.item.unsetFlag(MODULE_ID, STORE_FLAGS.tier);
-            }
-        }
-
-        if (newHeader) {
-            await this.item.setFlag(MODULE_ID, STORE_FLAGS.header, newHeader);
-        } else {
-            await this.item.unsetFlag(MODULE_ID, STORE_FLAGS.header);
-        }
-
-        ui.notifications.info(`Updated tags for ${this.item.name}`);
-        this._parseTags(this.item);
-        this.render();
-    }
-
-    /**
-     * Writes tags to all checked items in folder-batch mode using a single batched update.
-     * Tier has three states:
-     *   - "" (empty)  → leave unchanged — tier is not modified on any item.
-     *   - "none"      → clear the tier flag for non-weapon/armor items; weapons/armor untouched.
-     *   - "1"–"4"    → set the tier on all items (system.tier for weapons/armor, flag for others).
-     * Items from the same folder always share the same collection context (one pack or world).
-     * @param {number|null|undefined} newPrice  - Price: number to set, null to clear, undefined to leave unchanged
-     * @param {string|null} newTier             - Tier selection: "1"–"4", "none", or null (leave unchanged)
-     * @param {string|null|undefined} newHeader - Header: string to set, null to clear, undefined to leave unchanged
-     */
-    async _saveFolderTags(newPrice, newTier, newHeader) {
-        // Checkboxes are DOM state — collect checked UUIDs at save time.
-        const checkedUuids = new Set(
-            [...this.element.querySelectorAll(".folder-item-list input[type=checkbox]:checked")]
-                .map(cb => cb.dataset.uuid)
-        );
-
-        const activeItems = this.folderItems.filter(i => checkedUuids.has(i.uuid));
-        if (!activeItems.length) {
-            ui.notifications.warn("No items are checked.");
-            return;
-        }
-
-        // Build one update object per active item.
-        const updates = activeItems.map(item => {
-            const u = { _id: item.id };
-
-            // Price: undefined = leave unchanged; null = clear; number = set.
-            if (newPrice !== undefined) {
-                if (newPrice !== null) {
-                    u[`flags.${MODULE_ID}.${STORE_FLAGS.price}`] = newPrice;
-                } else {
-                    u[`flags.${MODULE_ID}.-=${STORE_FLAGS.price}`] = null;
-                }
-            }
-
-            // Tier: three states — numeric value sets it, "none" clears it (non-weapon/armor only),
-            // null/empty leaves it untouched on every item.
-            if (newTier === "none") {
-                // Clear tier flag for consumables/loot; weapons/armor system.tier is preserved.
-                if (!SYSTEM_TIER_TYPES.includes(item.type)) {
-                    u[`flags.${MODULE_ID}.-=${STORE_FLAGS.tier}`] = null;
-                }
-            } else if (newTier) {
-                // Numeric tier: write to system.tier for weapons/armor, flag for others.
-                if (SYSTEM_TIER_TYPES.includes(item.type)) {
-                    u["system.tier"] = parseInt(newTier);
-                } else {
-                    u[`flags.${MODULE_ID}.${STORE_FLAGS.tier}`] = parseInt(newTier);
-                }
-            }
-            // else: null/empty → no tier key added → unchanged on all items
-
-            // Header: undefined = leave unchanged; null = clear; string = set.
-            if (newHeader !== undefined) {
-                if (newHeader) {
-                    u[`flags.${MODULE_ID}.${STORE_FLAGS.header}`] = newHeader;
-                } else {
-                    u[`flags.${MODULE_ID}.-=${STORE_FLAGS.header}`] = null;
-                }
-            }
-
-            return u;
+        await this._saveTags(items, {
+            price: readTag(formData.get("price-mode"), rawPrice ? Math.max(0, Math.floor(Number(rawPrice))) : null),
+            tier: Number(rawTier) || (batch && rawTier !== "none" ? undefined : null),
+            header: readTag(formData.get("header-mode"), formData.get("header")?.trim() || null)
         });
 
-        // All items come from the same folder, so they share one collection context.
-        const firstItem = activeItems[0];
-        const context = firstItem.pack ? { pack: firstItem.pack } : {};
-
-        await Item.implementation.updateDocuments(updates, context);
-        ui.notifications.info(`Updated tags for ${activeItems.length} item(s).`);
+        ui.notifications.info(batch ? `Updated tags for ${items.length} item(s).` : `Updated tags for ${this.item.name}`);
+        if (!batch) this._parseTags(this.item);
         this.render();
+    }
+
+    /**
+     * Writes tags to one or more items in a single update.
+     * @param {Item[]} items - Items of one folder, or one item, so they all share the same pack and parent
+     * @param {object} tags - See {@link buildTagUpdate}
+     */
+    async _saveTags(items, tags) {
+        const { pack, parent } = items[0];
+        await Item.implementation.updateDocuments(items.map(item => buildTagUpdate(item, tags)), { pack, parent });
     }
 
     /**

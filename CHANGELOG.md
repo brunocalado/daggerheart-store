@@ -1,6 +1,7 @@
 # Unreleased
 - [Fixed] The damage arrow in the weapon comparison now takes the character's Proficiency into account. Before, it could point the wrong way from Proficiency 2 on.
 - [Fixed] Homebrew weapons with a fixed number of dice, a negative bonus or a custom formula now show their real damage in the store rows and in the comparison.
+- [Fixed] The Item Tagger now accepts the types listed in "Extra Item Types". Before, the General tab could show those items but there was no way to set their price.
 
 # 0.8.0
 
