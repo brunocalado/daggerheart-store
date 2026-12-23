@@ -14,7 +14,9 @@
  */
 
 import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
-import { getPartyActor, getSystemCurrency, getActorWealth } from "./store-utils.js";
+import { getPartyActor, getSystemCurrency } from "./store-utils.js";
+import { queryActOnNegotiation } from "./socket.js";
+import { describeFailure } from "./transactions.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
@@ -76,8 +78,7 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
     async _preClose(options) {
         if (options?.force) return;
 
-        const flag = this._getFlag();
-        if (!flag?.active) return;
+        if (!this._getFlag()) return;
 
         const confirmed = await DialogV2.confirm({
             window:  { title: "Cancel Negotiation" },
@@ -85,8 +86,7 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
         });
         if (!confirmed) return false;
 
-        // GM writes directly — no query needed.
-        await this._cancelFlag();
+        await this._act({ action: "cancel" });
     }
 
     // ---------------------------------------------------------------
@@ -129,6 +129,7 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
             gmCounter:   flag.gmCounter   ?? null,
             currency:    getSystemCurrency(),
             isPendingGm:       stage === NEGOTIATION_STAGES.PENDING_GM,
+            isPendingPlayer:   stage === NEGOTIATION_STAGES.PENDING_PLAYER,
             isPendingGmFinal:  stage === NEGOTIATION_STAGES.PENDING_GM_FINAL
         };
     }
@@ -138,94 +139,37 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
     // ---------------------------------------------------------------
 
     /**
-     * GM sends a counter-offer, advancing stage to PENDING_PLAYER.
-     * Called from `data-action="counter"` in the template.
-     * GM writes directly to the Party Actor flags.
-     * @param {PointerEvent} event
-     * @param {HTMLElement}  target
+     * GM sends a counter-offer. Called from `data-action="counter"` in the template.
      */
-    async _onCounter(event, target) {
-        const input       = this.element?.querySelector("input[name='counterOffer']");
-        const counterOffer = parseInt(input?.value ?? "");
-
-        if (isNaN(counterOffer) || counterOffer <= 0) {
-            return ui.notifications.warn("Please enter a valid counter-offer amount.");
-        }
-
-        const partyActor = getPartyActor();
-        const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (!flag?.active) return;
-
-        try {
-            await partyActor.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
-                ...flag,
-                gmCounter: counterOffer,
-                stage:     NEGOTIATION_STAGES.PENDING_PLAYER
-            });
-        } catch (err) {
-            console.error(`${MODULE_ID} | GMNegotiationApp._onCounter failed:`, err);
-            ui.notifications.error("Could not send counter-offer.");
-        }
+    async _onCounter() {
+        const amount = parseInt(this.element.querySelector("input[name='counterOffer']").value);
+        if (!(amount > 0)) return ui.notifications.warn("Please enter a valid counter-offer amount.");
+        await this._act({ action: "counter", amount });
     }
 
     /**
-     * GM accepts the player's current offer (initial or final), triggering purchase.
+     * GM accepts the player's current offer, which settles the deal.
      * Called from `data-action="accept"` in the template.
-     * GM writes directly to the Party Actor flags.
-     * @param {PointerEvent} event
-     * @param {HTMLElement}  target
      */
-    async _onAccept(event, target) {
-        const partyActor = getPartyActor();
-        const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (!flag?.active) return;
-
-        // At PENDING_GM or PENDING_GM_FINAL the agreed price is the player's offer.
-        const agreedPrice = flag.playerOffer;
-
-        // A buy is paid from the player's own funds — the negotiation itself can go
-        // ahead regardless of the player's balance, but the purchase can only be
-        // finalized if they can actually cover the agreed price.
-        if (flag.type === "buy") {
-            const playerActor = game.users.get(flag.playerId)?.character;
-            if (playerActor && getActorWealth(playerActor) < agreedPrice) {
-                return ui.notifications.warn(`${flag.playerName} does not have enough coins to cover this offer.`);
-            }
-        }
-
-        try {
-            await partyActor.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
-                ...flag,
-                agreedPrice,
-                stage: NEGOTIATION_STAGES.ACCEPTED
-            });
-            // The module.js global updateActor hook handles purchase execution on the player's client.
-        } catch (err) {
-            console.error(`${MODULE_ID} | GMNegotiationApp._onAccept failed:`, err);
-            ui.notifications.error("Could not accept the offer.");
-        }
+    async _onAccept() {
+        await this._act({ action: "accept" });
     }
 
     /**
-     * GM rejects the player's final offer, ending the negotiation without a purchase.
-     * Only available at the PENDING_GM_FINAL stage.
+     * GM rejects the player's final offer, ending the negotiation.
      * Called from `data-action="reject"` in the template.
-     * GM writes directly to the Party Actor flags.
-     * @param {PointerEvent} event
-     * @param {HTMLElement}  target
      */
-    async _onReject(event, target) {
-        const partyActor = getPartyActor();
-        const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (!flag?.active) return;
+    async _onReject() {
+        await this._act({ action: "cancel" });
+    }
 
-        try {
-            await this._cancelFlag();
-            this.close({ force: true });
-        } catch (err) {
-            console.error(`${MODULE_ID} | GMNegotiationApp._onReject failed:`, err);
-            ui.notifications.error("Could not reject the offer.");
-        }
+    /**
+     * Makes a move in the negotiation and tells the GM when it was refused.
+     * @param {{action: string, amount?: number}} move
+     */
+    async _act(move) {
+        const result = await queryActOnNegotiation(move);
+        if (!result.ok) ui.notifications.warn(describeFailure(result.reason));
     }
 
     /**
@@ -261,45 +205,10 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
         this._onFlagChanged();
     }
 
-    /**
-     * Reacts to a negotiation flag change.
-     * Closes the window if the negotiation ended, re-renders otherwise.
-     */
+    /** Re-renders on a new stage, and closes the window when the negotiation is over. */
     _onFlagChanged() {
-        const flag = this._getFlag();
-
-        if (!flag?.active || flag?.stage === NEGOTIATION_STAGES.CANCELLED) {
-            this.close({ force: true });
-            return;
-        }
-
-        // After GM accepts (stage: ACCEPTED), the player executes the purchase.
-        // The GM window can close once the flag is cleared by the player.
-        if (flag?.stage === NEGOTIATION_STAGES.ACCEPTED) {
-            // Stay open briefly until the purchase clears the flag.
-            this.render();
-            return;
-        }
-
-        this.render();
-    }
-
-    /**
-     * Writes an inactive/cancelled state to the flag then removes it.
-     * Used for both close-triggered cancels and the reject action.
-     * @returns {Promise<void>}
-     */
-    async _cancelFlag() {
-        const partyActor = getPartyActor();
-        const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (!flag) return;
-
-        await partyActor.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
-            ...flag,
-            active: false,
-            stage:  NEGOTIATION_STAGES.CANCELLED
-        });
-        await partyActor.unsetFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
+        if (this._getFlag()) this.render();
+        else this.close({ force: true });
     }
 
     /**

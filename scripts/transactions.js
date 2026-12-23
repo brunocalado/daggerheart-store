@@ -28,7 +28,12 @@ const FAILURES = {
     insufficient_funds: "There is not enough gold to pay for this.",
     item_not_found: "The item is no longer there.",
     query_failed: "The GM's client did not answer. Check with the GM before trying again.",
-    undo_failed: "The purchase failed and could not be fully undone. Check the gold and the stock with the GM."
+    undo_failed: "The purchase failed and could not be fully undone. Check the gold and the stock with the GM.",
+    disabled: "Negotiations are disabled by the GM.",
+    negotiation_locked: "Another negotiation is already in progress.",
+    no_negotiation: "This negotiation is already over.",
+    not_your_turn: "It is the other side's turn to answer.",
+    no_character: "The player has no assigned character."
 };
 
 /**

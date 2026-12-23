@@ -14,8 +14,9 @@
  */
 
 import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
-import { getPartyActor, getChatWhisperRecipients, buildChatCard, getSystemCurrency, formatPrice } from "./store-utils.js";
-import { queryCancelNegotiation, queryAcceptCounter, querySubmitFinalOffer } from "./socket.js";
+import { getPartyActor, getSystemCurrency } from "./store-utils.js";
+import { queryActOnNegotiation } from "./socket.js";
+import { describeFailure } from "./transactions.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
@@ -86,7 +87,7 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
 
         const partyActor = getPartyActor();
         const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (!flag?.active || flag.playerId !== game.user.id) return;
+        if (flag?.playerId !== game.user.id) return;
 
         const confirmed = await DialogV2.confirm({
             window:  { title: "Cancel Negotiation" },
@@ -94,7 +95,7 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
         });
         if (!confirmed) return false;
 
-        await queryCancelNegotiation();
+        await this._act({ action: "cancel" });
     }
 
     // ---------------------------------------------------------------
@@ -132,50 +133,26 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
     // ---------------------------------------------------------------
 
     /**
-     * Player accepts the GM's counter-proposal, triggering purchase at that price.
+     * Player accepts the GM's counter-proposal, which settles the deal at that price.
      * Called from `data-action="acceptCounter"` in the template.
-     * @param {PointerEvent} event
-     * @param {HTMLElement}  target
      */
-    async _onAcceptCounter(event, target) {
-        const partyActor = getPartyActor();
-        const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (!flag?.gmCounter) return;
-
-        const result = await queryAcceptCounter(flag.gmCounter);
-        if (!result.ok) {
-            if (result.reason === "insufficient_funds") {
-                ui.notifications.warn("You do not have enough coins to cover this offer.");
-            } else {
-                ui.notifications.error(`${MODULE_ID} | Could not accept counter: ${result.reason}`);
-            }
-        }
-        // updateActor hook detects ACCEPTED → _onFlagChanged closes this app
+    async _onAcceptCounter() {
+        await this._act({ action: "accept" });
     }
 
     /**
      * Player submits their final offer after receiving a GM counter-proposal.
      * Called from `data-action="submitFinal"` in the template.
-     * @param {PointerEvent} event
-     * @param {HTMLElement}  target
      */
-    async _onSubmitFinal(event, target) {
-        const input      = this.element?.querySelector("input[name='finalOffer']");
-        const finalOffer = parseInt(input?.value ?? "");
-
-        if (isNaN(finalOffer) || finalOffer <= 0) {
-            return ui.notifications.warn("Please enter a valid offer amount.");
-        }
+    async _onSubmitFinal() {
+        const amount = parseInt(this.element.querySelector("input[name='finalOffer']").value);
+        if (!(amount > 0)) return ui.notifications.warn("Please enter a valid offer amount.");
 
         const flag = getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (flag?.type === "sell" && finalOffer < (flag.basePrice ?? 0)) {
+        if (flag?.type === "sell" && amount < flag.basePrice) {
             return ui.notifications.warn("Sell offer cannot be lower than the base price.");
         }
-
-        const result = await querySubmitFinalOffer(finalOffer);
-        if (!result.ok) {
-            ui.notifications.error(`${MODULE_ID} | Could not submit final offer: ${result.reason}`);
-        }
+        await this._act({ action: "final", amount });
     }
 
     // ---------------------------------------------------------------
@@ -199,65 +176,18 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
         this._onFlagChanged();
     }
 
-    /**
-     * Reacts to a negotiation flag change: closes the window on resolution
-     * or re-renders to reflect the new stage.
-     */
+    /** Re-renders on a new stage, and closes the window when the negotiation is over. */
     _onFlagChanged() {
-        const flag = getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-
-        if (flag?.stage === NEGOTIATION_STAGES.ACCEPTED && flag.playerId === game.user.id) {
-            // Purchase will be executed by the module.js global updateActor hook.
-            this._postNegotiationChat("accepted", flag.agreedPrice, flag);
-            this.close({ force: true });
-            return;
-        }
-
-        if (!flag?.active || flag?.stage === NEGOTIATION_STAGES.CANCELLED) {
-            this._postNegotiationChat("cancelled", null, flag);
-            this.close({ force: true });
-            return;
-        }
-
-        this.render();
+        if (getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY)) this.render();
+        else this.close({ force: true });
     }
 
     /**
-     * Posts a negotiation result chat message respecting the store's privacy settings.
-     * @param {"accepted"|"cancelled"} result
-     * @param {number|null} agreedPrice - Final agreed price (only for "accepted")
-     * @param {object|null} flag        - Current negotiation flag data
+     * Makes a move in the negotiation and tells the player when it was refused.
+     * @param {{action: string, amount?: number}} move
      */
-    async _postNegotiationChat(result, agreedPrice, flag) {
-        if (!flag?.playerId || flag.playerId !== game.user.id) return;
-
-        const isBuy       = (flag?.type ?? this.options.type) === "buy";
-        const itemName    = flag?.itemName ?? this.options.itemName;
-        const playerName  = flag?.playerName ?? game.user.name;
-
-        let title, borderColor, body;
-
-        if (result === "accepted") {
-            borderColor = "#27ae60";
-            title       = "Negotiation Accepted";
-            body        = `
-                <strong>${playerName}</strong> ${isBuy ? "bought" : "sold"}
-                <strong>${itemName}</strong> for
-                <strong>${formatPrice(agreedPrice)}</strong>
-                <span style="color:var(--color-text-secondary)"> (listed: ${flag?.basePrice != null ? formatPrice(flag.basePrice) : "?"})</span>`;
-        } else {
-            borderColor = "#C9A060";
-            title       = "Negotiation Cancelled";
-            body        = `The negotiation for <strong>${itemName}</strong> was cancelled.`;
-        }
-
-        const chatData = {
-            content: buildChatCard({ title, borderColor, body }),
-            speaker: ChatMessage.getSpeaker({ actor: game.user.character })
-        };
-        const whisperTo = getChatWhisperRecipients();
-        if (whisperTo) chatData.whisper = whisperTo;
-
-        await foundry.documents.ChatMessage.create(chatData);
+    async _act(move) {
+        const result = await queryActOnNegotiation(move);
+        if (!result.ok) ui.notifications.warn(describeFailure(result.reason));
     }
 }

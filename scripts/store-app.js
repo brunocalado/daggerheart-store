@@ -21,7 +21,7 @@ import {
     getEpicTextColor, getEpicBgColor,
     showStoreDialog, getUnidentifiedDisplayData, getPartyActor
 } from "./store-utils.js";
-import { queryDepositToParty, queryWithdrawFromParty, queryStartNegotiation, queryCancelNegotiation } from "./socket.js";
+import { queryDepositToParty, queryWithdrawFromParty, queryStartNegotiation, queryActOnNegotiation } from "./socket.js";
 import { buyItem, sellItem, describeFailure } from "./transactions.js";
 import { PlayerNegotiationApp } from "./store-negotiation-player.js";
 import { cleanDescriptionString } from "./item-display.js";
@@ -708,7 +708,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         Object.assign(context, {
             negotiationsEnabled,
             // Only expose the active indicator to the GM (used by the force-cancel button).
-            negotiationActive: isGM && !!(negotiation?.active)
+            negotiationActive: isGM && !!negotiation
         });
 
         // Shared options object for _buildItemData
@@ -1604,7 +1604,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
         // Check the global negotiation lock.
         const existing = partyActor.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (existing?.active && existing.playerId !== game.user.id) {
+        if (existing && existing.playerId !== game.user.id) {
             return ui.notifications.warn("Another negotiation is already in progress.");
         }
 
@@ -1689,25 +1689,10 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
         // Route the write through the GM via query.
         const queryResult = await queryStartNegotiation({
-            playerId:    game.user.id,
-            playerName:  game.user.name,
-            itemUuid,
-            itemId:      itemId ?? null,
-            itemName,
-            basePrice,
-            type,
-            itemSource,
-            playerOffer
+            itemUuid, itemId, type, itemSource, basePrice, playerOffer
         });
 
-        if (!queryResult.ok) {
-            switch (queryResult.reason) {
-                case "disabled":           return ui.notifications.warn("Negotiations are disabled by the GM.");
-                case "no_party_actor":     return ui.notifications.error("Party Actor not found on the GM's side.");
-                case "negotiation_locked": return ui.notifications.warn("Another negotiation is already in progress.");
-                default:                   return ui.notifications.error("Could not start negotiation. Try again.");
-            }
-        }
+        if (!queryResult.ok) return ui.notifications.error(describeFailure(queryResult.reason));
 
         // Open the player's negotiation window — it will stay open and update reactively.
         new PlayerNegotiationApp({ itemUuid, itemName, basePrice, type }).render(true);
@@ -1747,17 +1732,8 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         });
         if (!confirmed) return;
 
-        await queryCancelNegotiation();
-
-        const borderColor = this._getBorderColor(null);
-        const body = "<p>The GM cancelled the active negotiation.</p>";
-        const chatData = {
-            content: buildChatCard({ title: "Negotiation Cancelled", borderColor, body }),
-            speaker: ChatMessage.getSpeaker()
-        };
-        const whisperTo = getChatWhisperRecipients();
-        if (whisperTo) chatData.whisper = whisperTo;
-        foundry.documents.ChatMessage.create(chatData);
+        const result = await queryActOnNegotiation({ action: "cancel" });
+        if (!result.ok) ui.notifications.error(describeFailure(result.reason));
     }
 
     async _onTransferFunds(event, target) {

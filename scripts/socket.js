@@ -17,7 +17,8 @@
 
 import { StockManager } from "./stock-manager.js";
 import { getPartyActor, deductGold, addGold, getActorWealth, removeOneUnit } from "./store-utils.js";
-import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
+import { startNegotiation, actOnNegotiation } from "./negotiation.js";
+import { MODULE_ID } from "./store-constants.js";
 
 /**
  * Runs a query on the active GM's client, which may be this one. With two GMs connected everything
@@ -129,127 +130,9 @@ export function registerQueryHandlers() {
         return { ok: true };
     }));
 
-    // --- Negotiation: Start ---
-    // Player initiates a price negotiation. Checks the global lock and writes
-    // the initial negotiation state to the Party Actor flags.
-    registerGMQuery("startNegotiation", async ({ playerId, playerName, itemUuid, itemId, itemName, basePrice, type, itemSource, playerOffer }) => {
-        if (!game.settings.get(MODULE_ID, "negotiationsEnabled"))
-            return { ok: false, reason: "disabled" };
-
-        const partyActor = getPartyActor();
-        if (!partyActor) return { ok: false, reason: "no_party_actor" };
-
-        const existing = partyActor.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (existing?.active && existing.playerId !== playerId)
-            return { ok: false, reason: "negotiation_locked" };
-
-        await partyActor.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
-            active:      true,
-            playerId,
-            playerName,
-            itemUuid,
-            itemId:      itemId ?? null,
-            itemName,
-            basePrice,
-            type,
-            // "personal" (default) deletes from the player's own character on accept;
-            // "party" deletes from the Party Actor via the sellFromParty query instead.
-            itemSource:  itemSource ?? "personal",
-            playerOffer,
-            gmCounter:   null,
-            agreedPrice: null,
-            stage:       NEGOTIATION_STAGES.PENDING_GM
-        });
-        return { ok: true };
-    });
-
-    // --- Negotiation: GM Respond ---
-    // Handles all GM-side responses (counter, accept, reject) and the
-    // player's final offer submission, which routes through the GM for the write.
-    registerGMQuery("gmRespondNeg", async ({ action, value }) => {
-        const partyActor = getPartyActor();
-        if (!partyActor) return { ok: false, reason: "no_party_actor" };
-
-        const flag = partyActor.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (!flag?.active) return { ok: false, reason: "no_active_negotiation" };
-
-        switch (action) {
-            case "counter":
-                await partyActor.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
-                    ...flag,
-                    gmCounter: value,
-                    stage:     NEGOTIATION_STAGES.PENDING_PLAYER
-                });
-                break;
-
-            case "accept": {
-                // agreedPrice: use player's offer at PENDING_GM or PENDING_GM_FINAL,
-                // or the GM's own counter if accepting that.
-                const agreedPrice = (flag.stage === NEGOTIATION_STAGES.PENDING_GM || flag.stage === NEGOTIATION_STAGES.PENDING_GM_FINAL)
-                    ? flag.playerOffer
-                    : flag.gmCounter;
-
-                // A buy is paid from the player's own funds — block finalizing the
-                // purchase if they can no longer cover the agreed price.
-                if (flag.type === "buy") {
-                    const playerActor = game.users.get(flag.playerId)?.character;
-                    if (playerActor && getActorWealth(playerActor) < agreedPrice) {
-                        return { ok: false, reason: "insufficient_funds" };
-                    }
-                }
-
-                await partyActor.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
-                    ...flag,
-                    agreedPrice,
-                    stage: NEGOTIATION_STAGES.ACCEPTED
-                });
-                break;
-            }
-
-            case "reject":
-                // Only valid at PENDING_GM_FINAL; signals definitive refusal.
-                await partyActor.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
-                    ...flag,
-                    active: false,
-                    stage:  NEGOTIATION_STAGES.CANCELLED
-                });
-                await partyActor.unsetFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-                break;
-
-            case "submitFinal":
-                // Routed from the player through here so the GM client writes the flag.
-                await partyActor.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
-                    ...flag,
-                    playerOffer: value,
-                    stage:       NEGOTIATION_STAGES.PENDING_GM_FINAL
-                });
-                break;
-
-            default:
-                return { ok: false, reason: "unknown_action" };
-        }
-        return { ok: true };
-    });
-
-    // --- Negotiation: Cancel ---
-    // Clears the active negotiation flag. Called by the player on close,
-    // by the GM's force-cancel button, and after purchase execution completes.
-    registerGMQuery("cancelNegotiation", async () => {
-        const partyActor = getPartyActor();
-        if (!partyActor) return { ok: false, reason: "no_party_actor" };
-
-        const flag = partyActor.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        if (!flag?.active) return { ok: true }; // idempotent
-
-        // Set inactive first so listeners detect stage: CANCELLED before the key is removed.
-        await partyActor.setFlag(MODULE_ID, NEGOTIATION_FLAG_KEY, {
-            ...flag,
-            active: false,
-            stage:  NEGOTIATION_STAGES.CANCELLED
-        });
-        await partyActor.unsetFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
-        return { ok: true };
-    });
+    // --- Negotiation ---
+    registerGMQuery("startNegotiation", (offer, { user }) => startNegotiation(offer, user));
+    registerGMQuery("actOnNegotiation", (move, { user }) => actOnNegotiation(move, user));
 }
 
 // ---------------------------------------------------------------
@@ -271,26 +154,8 @@ export const queryWithdrawFromParty = amount => callGM("withdrawFromParty", { am
 /** Removes one unit of an item from the Party Actor and credits the party with `amount`. */
 export const querySellFromParty = (itemId, amount) => callGM("sellFromParty", { itemId, amount });
 
-/**
- * Starts a price negotiation.
- * @param {{ playerId: string, playerName: string, itemUuid: string, itemId: string|null,
- *           itemName: string, basePrice: number, type: string, itemSource?: string,
- *           playerOffer: number }} params
- */
-export const queryStartNegotiation = params => callGM("startNegotiation", params);
+/** Opens a price negotiation. See `startNegotiation` in negotiation.js for the offer. */
+export const queryStartNegotiation = offer => callGM("startNegotiation", offer);
 
-/**
- * Sends a move in the negotiation in progress.
- * @param {string} action - "counter" | "accept" | "reject" | "submitFinal"
- * @param {number|null} [value] - The offer or counter value (required for counter/submitFinal)
- */
-export const queryGMRespondNeg = (action, value = null) => callGM("gmRespondNeg", { action, value });
-
-/** Player submits their final offer after receiving a GM counter-proposal. */
-export const querySubmitFinalOffer = finalOffer => queryGMRespondNeg("submitFinal", finalOffer);
-
-/** Player accepts the GM's counter-proposal. */
-export const queryAcceptCounter = agreedPrice => queryGMRespondNeg("accept", agreedPrice);
-
-/** Cancels the negotiation in progress. Safe to call when there is none. */
-export const queryCancelNegotiation = () => callGM("cancelNegotiation");
+/** Makes a move in the negotiation in progress. See `actOnNegotiation` in negotiation.js. */
+export const queryActOnNegotiation = move => callGM("actOnNegotiation", move);

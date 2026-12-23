@@ -140,7 +140,5 @@ export const NEGOTIATION_FLAG_KEY = "negotiation";
 export const NEGOTIATION_STAGES = Object.freeze({
     PENDING_GM:       "pending_gm",
     PENDING_PLAYER:   "pending_player",
-    PENDING_GM_FINAL: "pending_gm_final",
-    ACCEPTED:         "accepted",
-    CANCELLED:        "cancelled"
+    PENDING_GM_FINAL: "pending_gm_final"
 });

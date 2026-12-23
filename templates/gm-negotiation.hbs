@@ -74,12 +74,16 @@
         </div>
     {{/if}}
 
-    {{! ── Stage: accepted, waiting for purchase execution }}
-    {{#unless isPendingGm}}{{#unless isPendingGmFinal}}
-        <div class="neg-waiting">
-            <i class="fas fa-spinner fa-spin neg-waiting-icon"></i>
-            <span>Processing…</span>
+    {{! ── Stage: counter-offer sent, waiting for the player }}
+    {{#if isPendingPlayer}}
+        <div class="neg-offer-row">
+            <span class="neg-label">Your Counter</span>
+            <span class="neg-offer-display">{{storePrice gmCounter}}</span>
         </div>
-    {{/unless}}{{/unless}}
+        <div class="neg-waiting">
+            <i class="fas fa-hourglass-half neg-waiting-icon"></i>
+            <span>Waiting for the player's answer…</span>
+        </div>
+    {{/if}}
 
 </div>

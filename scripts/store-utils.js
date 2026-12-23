@@ -249,13 +249,14 @@ export async function addGold(actor, amount) {
 
 /**
  * Gets whisper recipients based on the privacy setting.
+ * @param {string} [userId] - The player to include besides the GMs. Defaults to the current user.
  * @returns {string[]|null} Array of user IDs to whisper to, or null for public
  */
-export function getChatWhisperRecipients() {
+export function getChatWhisperRecipients(userId = game.user.id) {
     const privacy = game.settings.get(MODULE_ID, "chatPrivacy");
     if (privacy === "private") {
         const recipients = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
-        if (!recipients.includes(game.user.id)) recipients.push(game.user.id);
+        if (!recipients.includes(userId)) recipients.push(userId);
         return recipients;
     }
     return null;

@@ -11,11 +11,11 @@ import { StoreImportExport } from "./store-import-export.js";
 import { StoreItemTagger } from "./store-item-tagger.js";
 import { StoreWelcome } from "./store-welcome.js";
 import { StockManager } from "./stock-manager.js";
-import { registerQueryHandlers, queryCancelNegotiation } from "./socket.js";
-import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
+import { registerQueryHandlers } from "./socket.js";
+import { clearFinishedNegotiation } from "./negotiation.js";
+import { MODULE_ID, NEGOTIATION_FLAG_KEY } from "./store-constants.js";
 import { GMNegotiationApp } from "./store-negotiation-gm.js";
-import { sellItem, describeFailure } from "./transactions.js";
-import { getActorWealth, formatPrice } from "./store-utils.js";
+import { formatPrice } from "./store-utils.js";
 const { DialogV2 } = foundry.applications.api;
 
 Hooks.once("init", () => {
@@ -443,6 +443,7 @@ Hooks.once("ready", async () => {
 
         // Initialize stock data on party actor if needed
         StockManager.initializeStockData();
+        if (game.user.isActiveGM) clearFinishedNegotiation();
     }
 });
 
@@ -487,7 +488,7 @@ Hooks.on("updateActor", async (actor, changes, options, userId) => {
 
     // GM: auto-open GMNegotiationApp when a new negotiation starts.
     // foundry.applications.instances is the v14 registry of all open ApplicationV2 windows.
-    if (game.user.isGM && fullFlag?.active) {
+    if (game.user.isGM && fullFlag) {
         const existing = foundry.applications.instances.get("daggerheart-store-negotiation-gm");
         if (!existing) {
             const gmApp = new GMNegotiationApp();
@@ -500,43 +501,6 @@ Hooks.on("updateActor", async (actor, changes, options, userId) => {
             existing.render();
             existing.bringToFront?.();
         }
-    }
-
-    // Player: execute buy/sell and clean up when the GM accepts.
-    if (!game.user.isGM
-        && fullFlag?.stage === NEGOTIATION_STAGES.ACCEPTED
-        && fullFlag?.playerId === game.user.id
-    ) {
-        const userActor = game.user.character;
-        if (userActor && storeInstance) {
-            if (fullFlag.type === "buy") {
-                // Safety net: the client-side checks block unaffordable offers up front, but
-                // the player's wealth may have dropped in the meantime (e.g. another purchase
-                // while this negotiation was pending GM review). Re-check before spending.
-                if (getActorWealth(userActor) < fullFlag.agreedPrice) {
-                    ui.notifications.error("You no longer have enough coins to cover this offer. Purchase cancelled.");
-                } else {
-                    await storeInstance._executePurchase({
-                        itemUuid:  fullFlag.itemUuid,
-                        itemName:  fullFlag.itemName,
-                        price:     fullFlag.agreedPrice,
-                        recipient: userActor,
-                        payers:    [{ actor: userActor, amount: fullFlag.agreedPrice }]
-                    });
-                }
-            } else {
-                const result = await sellItem({
-                    seller:   fullFlag.itemSource === "party" ? actor : userActor,
-                    itemId:   fullFlag.itemId,
-                    itemUuid: fullFlag.itemUuid,
-                    price:    fullFlag.agreedPrice
-                });
-                if (!result.ok) ui.notifications.error(describeFailure(result.reason));
-            }
-        }
-
-        // Clear the flag via query so the GM client performs the write.
-        await queryCancelNegotiation();
     }
 });
 

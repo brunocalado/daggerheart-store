@@ -1,6 +1,7 @@
 # Unreleased
 
 - [Breaking][Changed] Players can only buy from the store while a GM is connected. Without one, the store says so and charges nothing.
+- [Changed] A finished negotiation posts one chat message, sent when the deal is done.
 - [Fixed] The damage arrow in the weapon comparison now takes the character's Proficiency into account. Before, it could point the wrong way from Proficiency 2 on.
 - [Fixed] Homebrew weapons with a fixed number of dice, a negative bonus or a custom formula now show their real damage in the store rows and in the comparison.
 - [Fixed] The Item Tagger now accepts the types listed in "Extra Item Types". Before, the General tab could show those items but there was no way to set their price.
@@ -8,6 +9,8 @@
 - [Fixed] Purchases and transfers made at the same moment no longer overwrite each other's stock or party funds.
 - [Fixed] A purchase that cannot be completed no longer costs gold. Before, a failed split payment or an item that could not be created kept what was already paid.
 - [Fixed] An item stack with quantity 0 can no longer be sold.
+- [Fixed] An accepted negotiation is now always carried out, even if the player reloaded or closed the store. If it cannot be (not enough gold, item gone, out of stock), the negotiation stays open and says why.
+- [Fixed] Players can no longer accept their own offer or answer somebody else's negotiation.
 
 # 0.8.0
 
