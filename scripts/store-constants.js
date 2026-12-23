@@ -90,18 +90,23 @@ export const CATEGORY_ICONS = {
     "CustomTab": "fa-store"
 };
 
-/** Settings keys included in profile save/load and import/export */
-export const EXPORTABLE_SETTINGS = [
+/** Everything that makes one store different from another: saved in profiles and in exports. */
+export const PROFILE_SETTINGS = [
     "storeName", "priceModifier", "allowedTiers", "hiddenCategories",
     "customCompendiums", "priceOverrides", "saleDiscount", "saleItems",
     "hiddenItems", "blockedSaleItems", "blockedPurchaseItems", "lockedItems",
     "epicItems", "epicIcon", "epicColor", "epicLabel", "epicEffect",
     "partyActorId", "customTabName", "customTabCompendiums", "customTabTierGroup",
     "useDefaultCompendiums", "sellRatio", "stockEnabled", "showStockQuantity", "randomizerSettings",
-    "currencyMode", "chatPrivacy", "chatMessageStyle",
-    "vendorName", "vendorDescription", "vendorRelationships", "vendorRelationLevels",
+    "vendorName", "vendorDescription", "vendorImage", "vendorRelationships", "vendorRelationLevels",
     "vendorPresenceEnabled", "vendorPresenceModifier",
     "negotiationsEnabled"
+];
+
+/** Exports also carry the table's preferences, which stay the same from one profile to the next. */
+export const EXPORTABLE_SETTINGS = [
+    ...PROFILE_SETTINGS,
+    "currencyMode", "chatPrivacy", "chatMessageStyle"
 ];
 
 /** Settings stored as objects (used for merge logic during import) */

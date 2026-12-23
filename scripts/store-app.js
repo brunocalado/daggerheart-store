@@ -12,7 +12,7 @@ import { StoreConfig } from "./store-config.js";
 import { StoreRandomizer } from "./store-randomizer.js";
 import {
     MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE, SELL_TAB, PARTY_SELL_TAB, STORE_FLAGS,
-    NEGOTIATION_FLAG_KEY
+    NEGOTIATION_FLAG_KEY, PROFILE_SETTINGS
 } from "./store-constants.js";
 import {
     getValidItemTypes, getItemTier, extractPriceFromDescription, getItemHeader,
@@ -2066,19 +2066,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         }
         if (name === "Default") return ui.notifications.error("You cannot overwrite the factory 'Default' profile. Please choose another name.");
 
-        const settingsKeys = [
-            "storeName", "priceModifier", "allowedTiers", "hiddenCategories",
-            "customCompendiums", "priceOverrides", "saleDiscount", "saleItems",
-            "hiddenItems", "blockedSaleItems", "blockedPurchaseItems", "lockedItems",
-            "epicItems", "epicIcon", "epicColor", "epicLabel", "epicEffect",
-            "partyActorId", "customTabName", "customTabCompendiums", "customTabTierGroup",
-            "useDefaultCompendiums", "sellRatio", "stockEnabled", "showStockQuantity", "randomizerSettings",
-            "vendorName", "vendorDescription", "vendorImage", "vendorRelationships", "vendorRelationLevels"
-        ];
-        const currentSettings = {};
-        for (const key of settingsKeys) currentSettings[key] = game.settings.get(MODULE_ID, key);
-
-        profiles[name] = currentSettings;
+        profiles[name] = Object.fromEntries(PROFILE_SETTINGS.map(key => [key, game.settings.get(MODULE_ID, key)]));
         await game.settings.set(MODULE_ID, "storeProfiles", profiles);
         await game.settings.set(MODULE_ID, "currentProfile", name);
         this.render();
@@ -2120,45 +2108,17 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
      * @returns {Promise<void>}
      */
     async applyProfileByName(profileName) {
-        let profileData;
-        if (profileName === "Default") {
-            profileData = {
-                storeName: "Daggerheart: Store", priceModifier: 100,
-                allowedTiers: {}, hiddenCategories: {}, customCompendiums: [],
-                priceOverrides: {}, saleDiscount: 10, saleItems: {},
-                hiddenItems: {}, blockedSaleItems: {}, blockedPurchaseItems: {},
-                lockedItems: {}, epicItems: {}, epicIcon: "fa-star",
-                epicColor: "#9b59b6", epicLabel: "Epic", epicEffect: "shine",
-                partyActorId: "", customTabName: "General",
-                customTabCompendiums: ["daggerheart-store.general-items"],
-                customTabTierGroup: true, useDefaultCompendiums: true,
-                sellRatio: 0.5, stockEnabled: false, showStockQuantity: true,
-                randomizerSettings: {},
-                vendorName: "", vendorDescription: "", vendorImage: "",
-                vendorRelationships: {},
-                vendorRelationLevels: { "-2": 25, "-1": 10, "0": 0, "1": 10, "2": 25 }
-            };
-        } else {
-            const profiles = game.settings.get(MODULE_ID, "storeProfiles");
-            profileData = profiles[profileName];
-            if (!profileData) {
-                ui.notifications.error(`Profile "${profileName}" not found.`);
-                return;
-            }
+        const profile = profileName === "Default"
+            ? Object.fromEntries(PROFILE_SETTINGS.map(key => [key, game.settings.settings.get(`${MODULE_ID}.${key}`).default]))
+            : game.settings.get(MODULE_ID, "storeProfiles")[profileName];
+        if (!profile) {
+            ui.notifications.error(`Profile "${profileName}" not found.`);
+            return;
         }
 
-        const settingsToUpdate = [
-            "storeName", "priceModifier", "allowedTiers", "hiddenCategories",
-            "customCompendiums", "priceOverrides", "saleDiscount", "saleItems",
-            "hiddenItems", "blockedSaleItems", "blockedPurchaseItems", "lockedItems",
-            "epicItems", "epicIcon", "epicColor", "epicLabel", "epicEffect",
-            "partyActorId", "customTabName", "customTabCompendiums", "customTabTierGroup",
-            "useDefaultCompendiums", "sellRatio", "stockEnabled", "showStockQuantity", "randomizerSettings",
-            "vendorName", "vendorDescription", "vendorImage", "vendorRelationships", "vendorRelationLevels"
-        ];
-
-        for (const key of settingsToUpdate) {
-            if (profileData.hasOwnProperty(key)) await game.settings.set(MODULE_ID, key, profileData[key]);
+        // A profile saved by an older version may lack some settings: those keep their current value.
+        for (const key of PROFILE_SETTINGS) {
+            if (key in profile) await game.settings.set(MODULE_ID, key, profile[key]);
         }
         await game.settings.set(MODULE_ID, "currentProfile", profileName);
 

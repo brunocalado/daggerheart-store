@@ -3,6 +3,7 @@
 - [Breaking][Changed] Requires Daggerheart 2.14.1 or later. Verified with Daggerheart 2.14.1.
 - [Breaking][Changed] Players can only buy from the store while a GM is connected. Without one, the store says so and charges nothing.
 - [Changed] A finished negotiation posts one chat message, sent when the deal is done.
+- [Changed] Profiles now also save the Presence modifier and whether negotiations are enabled. Profiles saved before keep the current values until you save them again.
 - [Fixed] The damage arrow in the weapon comparison now takes the character's Proficiency into account. Before, it could point the wrong way from Proficiency 2 on.
 - [Fixed] Homebrew weapons with a fixed number of dice, a negative bonus or a custom formula now show their real damage in the store rows and in the comparison.
 - [Fixed] The Item Tagger now accepts the types listed in "Extra Item Types". Before, the General tab could show those items but there was no way to set their price.
@@ -22,6 +23,7 @@
 - [Fixed] The module no longer changes the "eq" template helper used by other packages.
 - [Fixed] Deleting the Party Actor no longer logs a permission error on the players' clients.
 - [Fixed] Unidentified items (Daggerheart: Unidentified) no longer show players their real name, stats, tier or sheet in the purchase card, the comparison, the sell tabs, the negotiation dialog and the store lists.
+- [Fixed] The vendor image is now included when exporting the store configuration.
 
 # 0.8.0
 

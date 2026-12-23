@@ -115,7 +115,8 @@ Hooks.once("init", () => {
         name: "Custom Tab Name", scope: "world", config: false, type: String, default: "General"
     });
     game.settings.register(MODULE_ID, "customTabCompendiums", {
-        name: "Custom Tab Compendiums", scope: "world", config: false, type: Array, default: []
+        name: "Custom Tab Compendiums", scope: "world", config: false, type: Array,
+        default: [`${MODULE_ID}.general-items`]
     });
     game.settings.register(MODULE_ID, "customTabTierGroup", {
         name: "Custom Tab Tier Grouping", scope: "world", config: false, type: Boolean, default: true
@@ -337,7 +338,7 @@ async function _handleOpenStoreRequest(value) {
 }
 
 Hooks.once("ready", async () => {
-    // New world or cleared setting: the custom tab starts with the module's own pack.
+    // Emptied by the GM: the custom tab goes back to the module's own pack.
     if (game.user.isGM) {
         const current = game.settings.get(MODULE_ID, "customTabCompendiums") || [];
         if (current.length === 0) {
