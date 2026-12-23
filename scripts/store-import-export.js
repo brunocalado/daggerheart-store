@@ -12,6 +12,7 @@ import {
 import { readDialogForm, CANCEL_BUTTON } from "./store-utils.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
+const { escapeHTML } = foundry.utils;
 
 /**
  * Import / Export Application
@@ -95,7 +96,7 @@ export class StoreImportExport extends HandlebarsApplicationMixin(ApplicationV2)
 
         let profileSelectHtml = "";
         if (hasProfiles) {
-            const opts = profileNames.map(n => `<option value="${n}">${n}</option>`).join("");
+            const opts = profileNames.map(escapeHTML).map(n => `<option value="${n}">${n}</option>`).join("");
             profileSelectHtml = `
                 <div class="store-dialog-input-group" style="margin-top: 8px;">
                     <label>Select a profile:</label>

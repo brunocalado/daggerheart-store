@@ -38,7 +38,7 @@
 
                 {{#each (lookup ../tabs cat.id) as |group|}}
                     {{#if group.label}}
-                    <div class="tier-separator {{#if group.isHiddenGroup}}hidden-group-separator{{/if}}">{{{group.label}}}</div>
+                    <div class="tier-separator {{#if group.isHiddenGroup}}hidden-group-separator{{/if}}">{{#if group.isHiddenGroup}}<i class="fas fa-eye-slash"></i> {{/if}}{{group.label}}</div>
                     {{/if}}
 
                     <div class="item-list">

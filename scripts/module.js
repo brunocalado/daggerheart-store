@@ -371,7 +371,7 @@ Hooks.once("ready", async () => {
                     </header>
                     <div class="card-content" style="background: #2a2a2a; padding: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #eee;">
                         <p style="margin-bottom: 10px; font-family: 'Lato', sans-serif;">
-                            The player <strong>${game.user.name}</strong> can’t use the store without a linked actor.
+                            The player <strong>${foundry.utils.escapeHTML(game.user.name)}</strong> can’t use the store without a linked actor.
                         </p>
                         <p style="font-size: 0.9em; color: #ccc;">
                             Read the full instructions ${link}
@@ -523,7 +523,7 @@ Hooks.on("preDeleteActor", (actor, options, userId) => {
                 <i class="fas fa-exclamation-triangle" style="font-size: 48px; color: #ff9800; margin-bottom: 15px;"></i>
                 <h3 style="color: #ff9800; margin-bottom: 10px;">Protected Actor</h3>
                 <p style="margin-bottom: 10px;">
-                    The actor <strong>"${actor.name}"</strong> is currently configured as the <strong>Party Actor</strong> in Daggerheart Store.
+                    The actor <strong>"${foundry.utils.escapeHTML(actor.name)}"</strong> is currently configured as the <strong>Party Actor</strong> in Daggerheart Store.
                 </p>
                 <p style="color: #ccc; font-size: 0.9em; line-height: 1.4;">
                     To delete this actor, you must first:<br>

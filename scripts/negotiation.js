@@ -21,6 +21,8 @@ import {
     getPartyActor, getUnidentifiedDisplayData, getChatWhisperRecipients, buildChatCard, formatPrice
 } from "./store-utils.js";
 
+const { escapeHTML } = foundry.utils;
+
 /**
  * Whose turn it is at each stage, and what they may do then. "cancel" is not listed: both sides
  * can do it at any stage.
@@ -139,13 +141,13 @@ async function finish(party, flag, agreedPrice) {
     const card = agreedPrice === undefined ? {
         title: "Negotiation Cancelled",
         borderColor: "#C9A060",
-        body: `The negotiation for <strong>${flag.itemName}</strong> was cancelled.`
+        body: `The negotiation for <strong>${escapeHTML(flag.itemName)}</strong> was cancelled.`
     } : {
         title: "Negotiation Accepted",
         borderColor: "#27ae60",
         body: `
-            <strong>${flag.playerName}</strong> ${flag.type === "buy" ? "bought" : "sold"}
-            <strong>${flag.itemName}</strong> for
+            <strong>${escapeHTML(flag.playerName)}</strong> ${flag.type === "buy" ? "bought" : "sold"}
+            <strong>${escapeHTML(flag.itemName)}</strong> for
             <strong>${formatPrice(agreedPrice)}</strong>
             <span style="color:var(--color-text-secondary)"> (listed: ${formatPrice(flag.basePrice)})</span>`
     };

@@ -218,7 +218,7 @@ export function buildTooltipContent(doc, cleanDesc) {
     if (features.length === 0) return cleanDesc;
 
     const featuresHtml = features
-        .map(f => `<p><strong>${f.name}:</strong> ${f.description}</p>`)
+        .map(f => `<p><strong>${foundry.utils.escapeHTML(f.name)}:</strong> ${f.description}</p>`)
         .join("");
 
     if (cleanDesc) return `${cleanDesc}<hr>${featuresHtml}`;

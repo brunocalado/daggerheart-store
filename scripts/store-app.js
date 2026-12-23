@@ -33,6 +33,7 @@ import {
 import { buildStoreCatalogIndex } from "./item-catalog.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
+const { escapeHTML } = foundry.utils;
 
 /**
  * Main Store Application (Application V2)
@@ -184,7 +185,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
         const body = `
             <p style="margin-bottom: 10px; font-family: 'Lato', sans-serif;">
-                <strong>${actor.name}</strong> automatically exchanged treasures for coins.
+                <strong>${escapeHTML(actor.name)}</strong> automatically exchanged treasures for coins.
             </p>
             <ul style="list-style: none; padding: 0; margin: 0; font-size: 0.9em; color: #ccc; text-align: left; display: inline-block;">
                 ${detailLines}
@@ -555,7 +556,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
     _separateHiddenGroup(groups, isGM) {
         if (!isGM || groups.length === 0) return groups;
 
-        const hiddenGroup = { id: "hidden", label: '<i class="fas fa-eye-slash"></i> Hidden Items', isHiddenGroup: true, items: [] };
+        const hiddenGroup = { id: "hidden", label: "Hidden Items", isHiddenGroup: true, items: [] };
         for (const group of groups) {
             const hidden = group.items.filter(i => i.isHidden);
             if (hidden.length > 0) {
@@ -642,9 +643,9 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         };
 
         // Vendor identity for player header
-        const vendorName    = game.settings.get(MODULE_ID, "vendorName") ?? "";
-        const vendorImage   = game.settings.get(MODULE_ID, "vendorImage") ?? "";
-        const vendorDescRaw = game.settings.get(MODULE_ID, "vendorDescription") ?? "";
+        const vendorName = game.settings.get(MODULE_ID, "vendorName") ?? "";
+        const vendorImage = game.settings.get(MODULE_ID, "vendorImage") ?? "";
+        const vendorDescription = game.settings.get(MODULE_ID, "vendorDescription") ?? "";
 
         let vendorRelationLabel = "";
         let vendorRelationColor = "#95a5a6";
@@ -664,14 +665,10 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             vendorRelationColor = rel.color;
         }
 
-        // Encode description for safe use in data-* attributes
-        const vendorDescriptionAttr = (vendorDescRaw || "").replace(/"/g, "&quot;");
-
         Object.assign(context, {
             vendorName,
             vendorImage,
-            vendorDescription: vendorDescRaw,
-            vendorDescriptionAttr,
+            vendorDescription,
             vendorRelationLabel,
             vendorRelationColor,
             hasVendorIdentity: !!vendorName
@@ -1192,7 +1189,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                         } else {
                             try {
                                 const doc = await fromUuid(uuid);
-                                resolvedText = resolvedText.replace(full, doc?.name ?? uuid);
+                                resolvedText = resolvedText.replace(full, escapeHTML(doc?.name ?? uuid));
                             } catch {
                                 resolvedText = resolvedText.replace(full, uuid);
                             }
@@ -1201,8 +1198,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
                     const tooltip = document.createElement("div");
                     tooltip.className = "daggerheart-store-tooltip";
-                    const sanitized = resolvedText.replace(/<(?!\/?(?:p|br|b|i|em|strong|ul|ol|li|span|hr)\b)[^>]*>/gi, "");
-                    tooltip.innerHTML = sanitized;
+                    tooltip.innerHTML = foundry.utils.cleanHTML(resolvedText);
                     document.body.appendChild(tooltip);
 
                     const rect = target.getBoundingClientRect();
@@ -1242,7 +1238,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 const templateData = {
                     vendorName:          trigger.dataset.vendorName     ?? "",
                     vendorImage:         trigger.dataset.vendorImage    ?? "",
-                    vendorDescription:   trigger.dataset.vendorDesc     ?? "",
+                    vendorDescription:   foundry.utils.cleanHTML(trigger.dataset.vendorDesc ?? ""),
                     vendorRelationLabel: trigger.dataset.vendorRelation ?? "",
                     vendorRelationColor: trigger.dataset.vendorRelationColor ?? "#95a5a6"
                 };
@@ -1482,7 +1478,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const borderColor = this._getBorderColor("sell");
         const body = `
             <span style="color: #ffffff; font-size: 1.1em; font-weight: bold; font-family: 'Lato', sans-serif;">
-                <strong>${userActor.name}</strong> sold <strong>${itemName}</strong>
+                <strong>${escapeHTML(userActor.name)}</strong> sold <strong>${escapeHTML(itemName)}</strong>
             </span>
             <span style="color: #d4af37; font-size: 1.2em; font-weight: bold; margin-top: 10px;">
                 +${formatPrice(sellPrice)}
@@ -1530,7 +1526,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const sellerName = game.user.character?.name ?? game.user.name;
         const body = `
             <span style="color: #ffffff; font-size: 1.1em; font-weight: bold; font-family: 'Lato', sans-serif;">
-                <strong>${sellerName}</strong> sold <strong>${itemName}</strong> from the party inventory
+                <strong>${escapeHTML(sellerName)}</strong> sold <strong>${escapeHTML(itemName)}</strong> from the party inventory
             </span>
             <span style="color: #d4af37; font-size: 1.2em; font-weight: bold; margin-top: 10px;">
                 +${formatPrice(sellPrice)}
@@ -1627,7 +1623,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                     <div class="negotiate-offer-item">
                         <img src="${itemImg}" class="negotiate-offer-icon"
                              title="Click to view item" width="40" height="40">
-                        <span class="negotiate-offer-name">${itemName}</span>
+                        <span class="negotiate-offer-name">${escapeHTML(itemName)}</span>
                     </div>
                     <span class="negotiate-offer-listed">${listedText}</span>
                 </div>
@@ -1676,8 +1672,8 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         // Post the "negotiation started" chat announcement.
         const borderColor = this._getBorderColor("buy");
         const body = `
-            <p><strong>${game.user.name}</strong> is negotiating for
-            <strong>${itemName}</strong>.</p>
+            <p><strong>${escapeHTML(game.user.name)}</strong> is negotiating for
+            <strong>${escapeHTML(itemName)}</strong>.</p>
             <p style="color:var(--color-text-secondary);font-size:0.9em;">
                 Listed: ${formatPrice(basePrice)} &mdash; Offer: ${formatPrice(playerOffer)}
             </p>`;
@@ -1803,8 +1799,8 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
     async _createTransferChatMessage(userActor, partyActor, amount, type) {
         const title = type === "deposit" ? "Funds Deposited" : "Funds Withdrawn";
         const message = type === "deposit"
-            ? `<strong>${userActor.name}</strong> deposited funds to <strong>${partyActor.name}</strong>.`
-            : `<strong>${userActor.name}</strong> withdrew funds from <strong>${partyActor.name}</strong>.`;
+            ? `<strong>${escapeHTML(userActor.name)}</strong> deposited funds to <strong>${escapeHTML(partyActor.name)}</strong>.`
+            : `<strong>${escapeHTML(userActor.name)}</strong> withdrew funds from <strong>${escapeHTML(partyActor.name)}</strong>.`;
         const borderColor = this._getBorderColor("transfer");
 
         const body = `
@@ -1838,14 +1834,14 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             <div class="split-payment-content">
                 <div class="split-payment-header">
                     <span class="split-payment-action">Buying</span>
-                    <span class="split-payment-item">${itemName}</span>
+                    <span class="split-payment-item">${escapeHTML(itemName)}</span>
                     <span class="split-payment-cost">Cost: <i class="fas fa-coins"></i> ${formatPrice(price)}</span>
                 </div>
                 <div class="split-payment-separator"></div>
                 <div class="split-payment-source-group">
                     <div class="split-payment-row">
                         <div class="split-payment-label-group">
-                            <span class="split-payment-label">${userActor.name}</span>
+                            <span class="split-payment-label">${escapeHTML(userActor.name)}</span>
                             <span class="split-payment-wealth">(${formatPrice(userGold)})</span>
                         </div>
                         <div class="split-payment-input-wrapper">
@@ -1922,14 +1918,15 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const usedPartyFunds = charged.some(p => p.actor === partyActor);
         const payerText = charged.map(({ actor, amount }) => {
             const name = actor === partyActor ? "Party Funds" : actor.name;
-            return `<strong>${name}</strong> (${formatPrice(amount, { label: false })})`;
+            return `<strong>${escapeHTML(name)}</strong> (${formatPrice(amount, { label: false })})`;
         }).join(" & ");
-        const itemLink = result.source.link;
+        // Document#link would put the raw name into the card.
+        const itemLink = `@UUID[${itemUuid}]{${escapeHTML(result.source.name)}}`;
         const borderColor = this._getBorderColor(usedPartyFunds ? "party" : "buy");
 
         const body = `
             <span style="color: #ffffff !important; font-size: 1.1em; font-weight: bold; font-family: 'Lato', sans-serif; line-height: 1.4;">
-                <strong>${recipient.name}</strong> purchased ${itemLink}
+                <strong>${escapeHTML(recipient.name)}</strong> purchased ${itemLink}
             </span>
             <span style="color: #bbb; font-size: 0.9em; margin-top: 5px;">
                 Paid by: ${payerText}
@@ -1967,7 +1964,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
     async _onShowToPlayer(event, target) {
         const players = game.users.filter(u => !u.isGM && u.active);
         if (players.length === 0) return ui.notifications.warn("No active players.");
-        const options = players.map(p => `<option value="${p.name}">${p.name}</option>`).join("");
+        const options = players.map(p => `<option value="${escapeHTML(p.name)}">${escapeHTML(p.name)}</option>`).join("");
         const selectHtml = `<div class="store-dialog-input-group"><label>Select Player:</label><select name="targetPlayer" style="width:100%">${options}</select></div>`;
 
         const result = await showStoreDialog({
@@ -1987,7 +1984,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const defaultSelection = (currentProfile !== "Default" && existingNames.includes(currentProfile)) ? currentProfile : "__new__";
 
         let selectOptions = `<option value="__new__" ${defaultSelection === "__new__" ? "selected" : ""}>Add a New Profile</option>`;
-        for (const name of existingNames) selectOptions += `<option value="${name}" ${defaultSelection === name ? "selected" : ""}>${name}</option>`;
+        for (const name of existingNames) selectOptions += `<option value="${escapeHTML(name)}" ${defaultSelection === name ? "selected" : ""}>${escapeHTML(name)}</option>`;
 
         const isNewDefault = defaultSelection === "__new__";
         const contentHtml = `
@@ -2001,7 +1998,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             </div>
             <div class="store-dialog-input-group">
                 <label class="save-profile-name-label">${isNewDefault ? "Choose the New Profile Name:" : "Update the Name of the Current Profile:"}</label>
-                <input type="text" name="profileName" class="save-profile-name-input" maxlength="22" value="${isNewDefault ? "" : defaultSelection}" placeholder="Enter profile name">
+                <input type="text" name="profileName" class="save-profile-name-input" maxlength="22" value="${isNewDefault ? "" : escapeHTML(defaultSelection)}" placeholder="Enter profile name">
             </div>
             <div class="save-profile-overwrite-warning" style="display: ${isNewDefault ? "none" : "flex"};">
                 <i class="fas fa-exclamation-triangle"></i>
@@ -2086,7 +2083,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const confirm = await showStoreDialog({
             title: "Load Profile", icon: "fas fa-folder-open",
             headerText: "Load Profile", headerColor: "#D4AF37",
-            message: `Are you sure you want to load the profile <b>"${profileName}"</b>?`,
+            message: `Are you sure you want to load the profile <b>"${escapeHTML(profileName)}"</b>?`,
             description: "This will overwrite current store settings."
         });
         if (!confirm) return;
@@ -2162,7 +2159,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const confirm = await showStoreDialog({
             title: "Delete Profile", icon: "fas fa-trash",
             headerText: "Delete Profile", headerColor: "#D32F2F",
-            message: `Are you sure you want to delete the profile <b>"${profileName}"</b>?`,
+            message: `Are you sure you want to delete the profile <b>"${escapeHTML(profileName)}"</b>?`,
             description: "This action cannot be undone."
         });
         if (!confirm) return;
