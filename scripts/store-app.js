@@ -273,20 +273,22 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const combinedWealth = partyGold + userGold;
         const canBuyParty = hasPartyActor && hasActor && (combinedWealth >= finalPrice) && !isPurchaseBlocked;
 
+        // Resolve masked display values for dh-unidentified integration.
+        // Internal lookups (hiddenItems, blockedSaleItems, etc.) intentionally use doc.name so
+        // GM-side visibility rules still target the real item name.
+        const { isUnidentified, name: displayName, img: displayImg } = getUnidentifiedDisplayData(doc);
+        // Anything that comes from the item's stats would tell a player what it is.
+        const statsHidden = isUnidentified && !isGM;
+
         let itemSummary = "";
-        if (doc.type === "weapon") itemSummary = getWeaponSummary(doc);
-        else if (doc.type === "armor") itemSummary = getArmorSummary(doc);
+        if (!statsHidden && doc.type === "weapon") itemSummary = getWeaponSummary(doc);
+        else if (!statsHidden && doc.type === "armor") itemSummary = getArmorSummary(doc);
 
         let isRecommended = false;
-        if (hasActor && !isGM && doc.type === "weapon") {
+        if (hasActor && !isGM && !statsHidden && doc.type === "weapon") {
             const itemTrait = String(foundry.utils.getProperty(doc, "system.attack.roll.trait") || "").toLowerCase();
             if (itemTrait && bestTraits.includes(itemTrait)) isRecommended = true;
         }
-
-        // Resolve masked display values for dh-unidentified integration.
-        // Internal lookups above (hiddenItems, blockedSaleItems, etc.) intentionally
-        // use doc.name so GM-side visibility rules still target the real item name.
-        const { name: displayName, img: displayImg } = getUnidentifiedDisplayData(doc);
 
         return {
             id: doc.id,
@@ -308,9 +310,10 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             itemSummary,
             isRecommended,
             header,
-            tier,
+            tier: statsHidden ? null : tier,
+            statsHidden,
             canCompare,
-            hasEquippedItem,
+            hasEquippedItem: hasEquippedItem && !statsHidden,
             compareCategory,
             isEpic: !!epicItems[doc.name],
             epicIcon, epicColor, epicLabel,
@@ -370,6 +373,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                         noPrice: true,
                         canSell: !isSaleBlocked,
                         isSaleBlocked,
+                        viewUuid: playerItem.uuid,
                         catalogUuid: null,
                         description: sellMaskedDesc ?? "",
                         itemId: playerItem.id,
@@ -389,6 +393,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                     sellPrice,
                     canSell: !isSaleBlocked,
                     isSaleBlocked,
+                    viewUuid: playerItem.uuid,
                     // null UUID → _onSellItem's `stockEnabled && itemUuid` guard skips stock increment
                     catalogUuid: null,
                     description: sellMaskedDesc ?? "",
@@ -410,7 +415,10 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 sellPrice,
                 canSell: !isSaleBlocked,
                 isSaleBlocked,
-                // Catalog UUID used by _setupItemImages (click to view) and stock management in _onSellItem
+                // The icon opens the character's own item: the catalog's copy would show what an
+                // unidentified one really is.
+                viewUuid: playerItem.uuid,
+                // For the stock, in _onSellItem
                 catalogUuid: entry.uuid,
                 description: sellMaskedDesc ?? (entry.description || ""),
                 itemId: playerItem.id,
@@ -463,6 +471,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                         noPrice: true,
                         canSell: !isSaleBlocked,
                         isSaleBlocked,
+                        viewUuid: partyItem.uuid,
                         catalogUuid: null,
                         description: sellMaskedDesc ?? "",
                         itemId: partyItem.id,
@@ -480,6 +489,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                     sellPrice,
                     canSell: !isSaleBlocked,
                     isSaleBlocked,
+                    viewUuid: partyItem.uuid,
                     catalogUuid: null,
                     description: sellMaskedDesc ?? "",
                     itemId: partyItem.id,
@@ -498,6 +508,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 sellPrice,
                 canSell: !isSaleBlocked,
                 isSaleBlocked,
+                viewUuid: partyItem.uuid,
                 catalogUuid: entry.uuid,
                 description: sellMaskedDesc ?? (entry.description || ""),
                 itemId: partyItem.id,
@@ -874,6 +885,8 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 3: { id: 3, label: "Tier 3 / Rare", items: [] },
                 4: { id: 4, label: "Tier 4 / Legendary", items: [] }
             };
+            // Unidentified items, for a player: their tier is one of the things they do not know.
+            const untieredItems = [];
 
             const packsToScan = [];
             if (useDefaultCompendiums && PACK_MAPPING[cat.key]) packsToScan.push({ id: PACK_MAPPING[cat.key], isDefault: true });
@@ -967,7 +980,8 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                     }
                     Object.assign(itemData, stockFields);
 
-                    if (tierGroups[tier]) tierGroups[tier].items.push(itemData);
+                    if (itemData.statsHidden) untieredItems.push(itemData);
+                    else if (tierGroups[tier]) tierGroups[tier].items.push(itemData);
                 }
             }
 
@@ -1004,6 +1018,11 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                         groupMap[key] = { id: key, label: `${tierLabels[tier]} - ${header}`, tier, items: headerGroups[header] };
                     });
                 }
+            }
+
+            if (untieredItems.length > 0) {
+                untieredItems.sort((a, b) => a.name.localeCompare(b.name));
+                groupMap["no-tier"] = { id: "no-tier", label: "Other", tier: 5, items: untieredItems };
             }
 
             const standardGroups = Object.values(groupMap)
@@ -1645,7 +1664,9 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             modal: false,
             render: (ev, dialog) => {
                 dialog.element.querySelector(".negotiate-offer-icon").addEventListener("click", async () => {
-                    const doc = await fromUuid(itemUuid);
+                    // For a sale, the item being sold and not the store's copy: see viewUuid.
+                    const seller = itemSource === "party" ? partyActor : userActor;
+                    const doc = isBuy ? await fromUuid(itemUuid) : seller.items.get(itemId);
                     doc?.sheet?.render(true);
                 });
             },
@@ -1917,8 +1938,8 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             const name = actor === partyActor ? "Party Funds" : actor.name;
             return `<strong>${escapeHTML(name)}</strong> (${formatPrice(amount, { label: false })})`;
         }).join(" & ");
-        // Document#link would put the raw name into the card.
-        const itemLink = `@UUID[${itemUuid}]{${escapeHTML(result.source.name)}}`;
+        // Document#link would put the raw name into the card, and the real one of an unidentified item.
+        const itemLink = `@UUID[${itemUuid}]{${escapeHTML(getUnidentifiedDisplayData(result.source).name)}}`;
         const borderColor = this._getBorderColor(usedPartyFunds ? "party" : "buy");
 
         const body = `

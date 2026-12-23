@@ -21,6 +21,7 @@
 - [Fixed] The compare buttons are updated when you change equipment, also after closing and reopening the store.
 - [Fixed] The module no longer changes the "eq" template helper used by other packages.
 - [Fixed] Deleting the Party Actor no longer logs a permission error on the players' clients.
+- [Fixed] Unidentified items (Daggerheart: Unidentified) no longer show players their real name, stats, tier or sheet in the purchase card, the comparison, the sell tabs, the negotiation dialog and the store lists.
 
 # 0.8.0
 

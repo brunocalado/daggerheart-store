@@ -100,7 +100,7 @@ export function getUnidentifiedDisplayData(doc) {
         isUnidentified: true,
         name: flags.maskedName ?? doc.name,
         img: flags.maskedImg ?? doc.img,
-        maskedDescription: flags.maskedDescription ?? null
+        maskedDescription: flags.maskedDescription ?? ""
     };
 }
 

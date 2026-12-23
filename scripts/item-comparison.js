@@ -15,6 +15,7 @@
  */
 
 import { formatItemForComparison, getAverageDamage } from "./item-stats.js";
+import { getUnidentifiedDisplayData } from "./store-utils.js";
 
 /**
  * Checks if a category supports item comparison.
@@ -26,12 +27,18 @@ export function isComparableCategory(categoryId) {
 }
 
 /**
- * Gets the currently equipped item for a given category on an actor.
+ * Gets the currently equipped item for a given category on an actor. An unidentified one counts as
+ * none: comparing with it would show its stats.
  * @param {Actor} actor - The actor to check
  * @param {string} category - The category ID
  * @returns {Item|null}
  */
 export function getEquippedItem(actor, category) {
+    const item = findEquippedItem(actor, category);
+    return item && !getUnidentifiedDisplayData(item).isUnidentified ? item : null;
+}
+
+function findEquippedItem(actor, category) {
     if (!actor) return null;
     switch (category) {
         case "primary":
