@@ -7,7 +7,7 @@
  */
 
 /**
- * Pure helpers for sanitizing item descriptions and parsing damage strings.
+ * Pure helpers for sanitizing item descriptions and reading the system's labels.
  * Extracted from `store-app.js` to keep the main class focused on rendering
  * and event handling.
  *
@@ -80,22 +80,4 @@ export function parseDamageTypes(typeSet, abbreviated = false) {
             : configLabel(types, id))
         .filter(t => t)
         .join("/");
-}
-
-/**
- * Parses a damage display string (e.g. "1d8+2 (Physical)") and returns the
- * average expected damage as a comparable numeric value.
- *
- * @param {string} damageStr - The damage string
- * @returns {number|null} Average damage, or null when not parseable
- */
-export function parseDamageValue(damageStr) {
-    if (!damageStr || damageStr === "Custom") return null;
-    const cleanStr = damageStr.replace(/\s*\([^)]*\)\s*$/, "").trim();
-    const match = cleanStr.match(/^(\d*)d(\d+)(?:\+(\d+))?$/i);
-    if (!match) return null;
-    const numDice = parseInt(match[1]) || 1;
-    const dieSize = parseInt(match[2]);
-    const bonus = parseInt(match[3]) || 0;
-    return numDice * ((dieSize + 1) / 2) + bonus;
 }

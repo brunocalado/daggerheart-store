@@ -1,3 +1,7 @@
+# Unreleased
+- [Fixed] The damage arrow in the weapon comparison now takes the character's Proficiency into account. Before, it could point the wrong way from Proficiency 2 on.
+- [Fixed] Homebrew weapons with a fixed number of dice, a negative bonus or a custom formula now show their real damage in the store rows and in the comparison.
+
 # 0.8.0
 
 - [Breaking][Changed] Requires Daggerheart 2.13.0 or later. Verified with Daggerheart 2.13.0.

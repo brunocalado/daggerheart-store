@@ -21,14 +21,69 @@ import { getItemTier } from "./store-utils.js";
 import { cleanDescription, cleanDescriptionString, parseDamageTypes, configLabel } from "./item-display.js";
 
 /**
- * Resolves the primary (hit points) damage part of an action. `damage.main` is
- * nullable, so a weapon without damage yields an empty object.
+ * Damage of a weapon as text, e.g. "d8+3 (Physical)". The die count is shown only when the weapon
+ * fixes it: for the other multipliers it comes from the wielder, and the system's own item tags
+ * leave it out too.
+ *
+ * @param {Object|null} damage - The attack's `damage.main`, null for a weapon without damage
+ * @param {Object} [options]
+ * @param {boolean} [options.abbreviated=false] - Short damage types with no space, for the store row
+ * @returns {string}
+ */
+function formatDamage(damage, { abbreviated = false } = {}) {
+    if (!damage) return "";
+    const { value, type } = damage;
+    let text;
+    if (value.custom.enabled) {
+        text = value.custom.formula;
+    } else {
+        const count = value.multiplier === "flat" && value.flatMultiplier > 1 ? value.flatMultiplier : "";
+        text = `${count}${value.dice}${value.bonus ? value.bonus.signedString() : ""}`;
+    }
+    const types = parseDamageTypes(type, abbreviated);
+    if (!types) return text;
+    return abbreviated ? `${text}(${types})` : `${text} (${types})`;
+}
+
+/**
+ * Average damage of an attack in the hands of an actor, or null when it deals none.
+ *
+ * Uses the global Roll on purpose: Daggerheart replaces it with a subclass that resolves "@prof"
+ * inside "@profd8". foundry.dice.Roll reads "@profd8" as one unknown key and drops the die.
  *
  * @param {Object} attack - The action data (`system.attack`)
- * @returns {Object} The primary damage part, or an empty object when absent
+ * @param {Actor} actor - The character who would roll it
+ * @returns {number|null}
  */
-function getPrimaryDamagePart(attack) {
-    return attack.damage.main ?? {};
+export function getAverageDamage(attack, actor) {
+    const formula = attack.damage.main?.value.getFormula();
+    if (!formula || !Roll.validate(formula)) return null;
+    const rollData = actor.getRollData();
+    const total = options => new Roll(formula, rollData).evaluateSync(options).total;
+    return (total({ minimize: true }) + total({ maximize: true })) / 2;
+}
+
+/**
+ * Reads the features of a weapon or armor. `system.weaponFeatures` and `system.armorFeatures` are
+ * getters the system marks for deprecation, so callers pass the stored `itemFeatures` directly.
+ *
+ * @param {Object} itemFeatures - The stored features, keyed by id
+ * @param {Object} allFeatures - Built-in and homebrew features (`CONFIG.DH.ITEM.all*Features()`).
+ *   Built-in label/description are i18n keys, homebrew ones are plain text and GM-written HTML,
+ *   and localize() passes the latter through.
+ * @returns {{name: string, description: string}[]}
+ */
+function readFeatures(itemFeatures, allFeatures) {
+    const features = [];
+    for (const feature of Object.values(itemFeatures)) {
+        const config = allFeatures[feature.value];
+        // Unknown id (e.g. a homebrew feature deleted after use): skip rather than show "undefined".
+        if (!config?.description) continue;
+        const name = game.i18n.localize(config.label ?? feature.value);
+        const description = cleanDescriptionString(game.i18n.localize(config.description));
+        if (description) features.push({ name, description });
+    }
+    return features;
 }
 
 /**
@@ -45,27 +100,7 @@ export function getWeaponSummary(doc) {
         const weaponTrait = configLabel(CONFIG.DH.ACTIONS.rollTypeTraits, system.attack.roll?.trait, "short");
         const weaponRange = configLabel(CONFIG.DH.GENERAL.range, system.attack.range);
 
-        const part0 = getPrimaryDamagePart(system.attack);
-        const val = part0.value || {};
-        const weaponCustom = val.custom?.enabled === true;
-        let damageSection = "";
-
-        if (weaponCustom) {
-            const formula = val.custom?.formula || "C";
-            const damageType = parseDamageTypes(part0.type, true);
-            damageSection = damageType ? `${formula}(${damageType})` : formula;
-        } else {
-            const weaponDamage = val.dice || "";
-            const damageType = parseDamageTypes(part0.type, true);
-            const bonusVal = val.bonus;
-            let weaponBonus = "";
-            if (bonusVal !== null && bonusVal !== undefined && String(bonusVal).trim() !== "") {
-                weaponBonus = `+${bonusVal}`;
-            }
-            damageSection = `${weaponDamage}${weaponBonus}`;
-            if (damageType) damageSection += `(${damageType})`;
-        }
-
+        const damageSection = formatDamage(system.attack.damage.main, { abbreviated: true });
         const weaponBurden = configLabel(CONFIG.DH.GENERAL.burden, system.burden);
 
         const parts = [weaponTrait, weaponRange, damageSection, weaponBurden];
@@ -111,48 +146,13 @@ export function extractWeaponStats(doc) {
         const rangeId = system.attack.range;
         const range = configLabel(CONFIG.DH.GENERAL.range, rangeId);
 
-        const part0 = getPrimaryDamagePart(system.attack);
-        const val = part0.value || {};
-        const isCustom = val.custom?.enabled === true;
-        let damageDisplay = "";
-        let damageType = "";
-
-        if (isCustom) {
-            damageDisplay = "Custom";
-        } else {
-            const weaponDamage = val.dice || "";
-            damageType = parseDamageTypes(part0.type, false);
-
-            const bonusVal = val.bonus;
-            let weaponBonus = "";
-            if (bonusVal !== null && bonusVal !== undefined && String(bonusVal).trim() !== "") {
-                weaponBonus = `+${bonusVal}`;
-            }
-            damageDisplay = `${weaponDamage}${weaponBonus}`;
-            if (damageType) damageDisplay += ` (${damageType})`;
-        }
-
-        const isDirect = part0.direct === true;
-        const burden = configLabel(CONFIG.DH.GENERAL.burden, system.burden);
-
-        const features = [];
-        // system.weaponFeatures is a getter the system marks for deprecation, so read the stored
-        // itemFeatures object (keyed by id) directly.
-        const weaponFeatures = Object.values(system.itemFeatures);
-        // CONFIG.DH.ITEM.weaponFeatures holds only the built-in features; homebrew ones are
-        // merged in by allWeaponFeatures(). Built-in label/description are i18n keys, homebrew
-        // ones are plain text and GM-written HTML, and localize() passes the latter through.
-        const allFeatures = CONFIG.DH.ITEM.allWeaponFeatures();
-        for (const feature of weaponFeatures) {
-            const config = allFeatures[feature.value];
-            // Unknown id (e.g. a homebrew feature deleted after use): skip rather than show "undefined".
-            if (!config?.description) continue;
-            const featureName = game.i18n.localize(config.label ?? feature.value);
-            const featureDesc = cleanDescriptionString(game.i18n.localize(config.description));
-            if (featureDesc) features.push({ name: featureName, description: featureDesc });
-        }
-
-        return { trait, range, rangeId, damageDisplay, damageType, isDirect, burden, features };
+        return {
+            trait, range, rangeId,
+            damageDisplay: formatDamage(system.attack.damage.main),
+            isDirect: system.attack.damage.main?.direct === true,
+            burden: configLabel(CONFIG.DH.GENERAL.burden, system.burden),
+            features: readFeatures(system.itemFeatures, CONFIG.DH.ITEM.allWeaponFeatures())
+        };
     } catch (err) {
         console.error(`${MODULE_ID} | Error extracting weapon stats:`, err);
         return {};
@@ -167,27 +167,11 @@ export function extractWeaponStats(doc) {
 export function extractArmorStats(doc) {
     try {
         const system = doc.system;
-        const features = [];
-        // system.armorFeatures is a getter the system marks for deprecation, so read the stored
-        // itemFeatures object (keyed by id) directly.
-        const armorFeatures = Object.values(system.itemFeatures);
-        // CONFIG.DH.ITEM.armorFeatures holds only the built-in features; homebrew ones are
-        // merged in by allArmorFeatures(). Built-in label/description are i18n keys, homebrew
-        // ones are plain text and GM-written HTML, and localize() passes the latter through.
-        const allFeatures = CONFIG.DH.ITEM.allArmorFeatures();
-        for (const feature of armorFeatures) {
-            const config = allFeatures[feature.value];
-            // Unknown id (e.g. a homebrew feature deleted after use): skip rather than show "undefined".
-            if (!config?.description) continue;
-            const featureName = game.i18n.localize(config.label ?? feature.value);
-            const featureDesc = cleanDescriptionString(game.i18n.localize(config.description));
-            if (featureDesc) features.push({ name: featureName, description: featureDesc });
-        }
         return {
             baseScore: system.armor?.max ?? 0,
             thresholdMajor: system.baseThresholds?.major ?? 0,
             thresholdSevere: system.baseThresholds?.severe ?? 0,
-            features
+            features: readFeatures(system.itemFeatures, CONFIG.DH.ITEM.allArmorFeatures())
         };
     } catch (err) {
         console.error(`${MODULE_ID} | Error extracting armor stats:`, err);

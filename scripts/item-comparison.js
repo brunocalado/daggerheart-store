@@ -14,8 +14,7 @@
  * references and the plain-object outputs of `item-stats.js`.
  */
 
-import { parseDamageValue } from "./item-display.js";
-import { formatItemForComparison } from "./item-stats.js";
+import { formatItemForComparison, getAverageDamage } from "./item-stats.js";
 
 /**
  * Checks if a category supports item comparison.
@@ -89,11 +88,9 @@ export function addComparisonIndicators(equipped, storeItem) {
             else if (storeRangeIdx < equippedRangeIdx) storeItem.rangeCompare = "down";
         }
 
-        const equippedDamage = parseDamageValue(equipped.damageDisplay);
-        const storeDamage = parseDamageValue(storeItem.damageDisplay);
-        if (equippedDamage !== null && storeDamage !== null) {
-            if (storeDamage > equippedDamage) storeItem.damageCompare = "up";
-            else if (storeDamage < equippedDamage) storeItem.damageCompare = "down";
+        if (equipped.averageDamage !== null && storeItem.averageDamage !== null) {
+            if (storeItem.averageDamage > equipped.averageDamage) storeItem.damageCompare = "up";
+            else if (storeItem.averageDamage < equipped.averageDamage) storeItem.damageCompare = "down";
         }
 
         compareFeatures(equipped, storeItem);
@@ -126,7 +123,11 @@ export async function buildComparisonData(storeItemUuid, category, actor) {
     const equipped = formatItemForComparison(equippedItem);
     const storeItem = formatItemForComparison(storeDoc);
 
-    if (equipped && storeItem) addComparisonIndicators(equipped, storeItem);
+    if (equipped && storeItem) {
+        if (equipped.isWeapon) equipped.averageDamage = getAverageDamage(equippedItem.system.attack, actor);
+        if (storeItem.isWeapon) storeItem.averageDamage = getAverageDamage(storeDoc.system.attack, actor);
+        addComparisonIndicators(equipped, storeItem);
+    }
 
     return { equipped, storeItem, hasEquipped: !!equippedItem };
 }
