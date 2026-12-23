@@ -11,7 +11,7 @@ Daggerheart: Store opens a shop inside Foundry. The player picks an item and cli
 ## What players can do
 
 * Browse the categories (Weapons, Armor, Potions and the others) in tabs, and search by typing part of an item's name. Clicking an item's image opens its compendium sheet.
-* Buy an item. The cost is taken from the character sheet and the item is added to the inventory. Coin sounds and a styled chat message confirm the transaction.
+* Buy an item while a GM is connected. The cost is taken from the character sheet and the item is added to the inventory. Coin sounds and a styled chat message confirm the transaction.
 * Split the cost of a purchase between the character and the Party Actor's funds, and see the party's wealth in the store header.
 * Sell items from the character's inventory. Selling from a stack, such as three potions, sells one and keeps the rest. Items are listed under "Store Items" (priced by the catalog or by the GM) and "Other Items, Negotiation Only" (unpriced items, which can only be sold by proposing your own offer). The GM sets the sell value.
 * Sell from the party's shared inventory in a second tab. It appears for players with Owner permission on the configured Party Actor, and the money goes to the party's wealth instead of the character's.

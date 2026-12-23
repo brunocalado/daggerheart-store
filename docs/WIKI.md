@@ -54,6 +54,17 @@ Click **Config**, the button with the gear icon at the top of the store window, 
 
 ![Settings](https://github.com/brunocalado/daggerheart-store/blob/main/docs/settings.webp?raw=true)
 
+### Module settings
+
+A few options are outside the store window, in **Configure Settings**, under **Daggerheart: Store**.
+
+- **Currency Mode** decides how the store reads the gold on a character sheet. **Update All**, the default, turns Handfuls, Bags and Chests into coins when the player opens the store. **Smart** counts every denomination and, after each purchase or sale, regroups the gold into the largest ones. **Disabled** counts only the coins and converts nothing.
+- **Extra Item Types (General Tab)** lets the custom tab show item types added by other modules. Separate the types with semicolons.
+- **Chat Privacy** shows the store's chat messages to everyone, or only to the player and the GM.
+- **Chat Message Style** picks gold borders for every message, or a color for each kind of action.
+- **Hide Welcome Screen** stops the welcome window that opens for the GM when the world loads. Each GM sets their own.
+- **Import / Export** is explained in Profiles below.
+
 ## Profiles
 
 A profile keeps a whole store setup (prices, hidden items, active tiers and the rest) under a name, such as "Expensive City" or "Goblin Merchant". Pick a profile in the dropdown at the top of the store and use the buttons next to it.
