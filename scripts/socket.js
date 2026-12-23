@@ -16,12 +16,12 @@
  */
 
 import { StockManager } from "./stock-manager.js";
-import { deductGold, addGold, getActorWealth, removeOneUnit } from "./store-utils.js";
+import { getPartyActor, deductGold, addGold, getActorWealth, removeOneUnit } from "./store-utils.js";
 import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
 
 /**
  * Runs a query on the active GM's client, which may be this one. With two GMs connected everything
- * still runs on the same client, so no other client writes the same data at the same time.
+ * still runs on the same client, so the queues in this file are enough to keep writes apart.
  * @param {string} name - Query name, without the module prefix
  * @param {object} [data] - JSON-serializable query data
  * @returns {Promise<{ok: boolean, reason?: string}>}
@@ -49,104 +49,85 @@ function registerGMQuery(name, handler) {
         game.user.isGM ? handler(data, context) : { ok: false, reason: "not_gm" };
 }
 
+// One write at a time. Two requests that both read a number before either writes it would lose one
+// of the two changes.
+const stockQueue = new foundry.utils.Semaphore(1);
+const fundsQueue = new foundry.utils.Semaphore(1);
+
+// Zero is valid: a cheap item can sell for nothing once the sell ratio is applied.
+const isAmount = value => Number.isInteger(value) && value >= 0;
+
+/**
+ * Adds one unit to an item's stock, or takes one out.
+ * @param {string} uuid - Item UUID
+ * @param {1|-1} delta
+ * @returns {Promise<{ok: boolean, tracked?: boolean, reason?: string}>} `tracked` is false when
+ *   the item has no limit, so nothing was counted
+ */
+async function changeStock(uuid, delta) {
+    const party = getPartyActor();
+    if (!party || !StockManager.isStockEnabled()) return { ok: true, tracked: false };
+
+    const stockKey = StockManager.getStockKey();
+    const stock = party.getFlag(MODULE_ID, stockKey) ?? {};
+    const key = StockManager.sanitizeKey(uuid);
+    const stockpile = stock.items?.[key]?.stockpile;
+    if (stockpile?.u || (!stockpile && delta < 0)) return { ok: true, tracked: false };
+
+    const quantity = (stockpile?.q ?? 0) + delta;
+    if (quantity < 0) return { ok: false, reason: "out_of_stock" };
+
+    const path = `flags.${MODULE_ID}.${stockKey}`;
+    await party.update({
+        // An item sold to the store without a stock entry gets one, limited to what was sold.
+        ...(stockpile
+            ? { [`${path}.items.${key}.stockpile.q`]: quantity }
+            : { [`${path}.items.${key}`]: { stockpile: { q: quantity, r: 0, u: false } } }),
+        [`${path}.version`]: (stock.version || 1) + 1
+    });
+    return { ok: true, tracked: true };
+}
+
 /**
  * Registers all query handlers in CONFIG.queries.
  * Must be called during the `init` hook on every client.
  */
 export function registerQueryHandlers() {
-    // --- Stock: Decrement (buy) ---
-    registerGMQuery("decrementStock", async ({ uuid, amount }) => {
-        const actor = StockManager.getStoreActor();
-        if (!actor) return { ok: true };
+    // --- Stock ---
+    registerGMQuery("decrementStock", ({ uuid }) => stockQueue.add(changeStock, uuid, -1));
+    registerGMQuery("incrementStock", ({ uuid }) => stockQueue.add(changeStock, uuid, 1));
 
-        if (!StockManager.isStockEnabled()) return { ok: true };
-
-        const key = StockManager.sanitizeKey(uuid);
-        const stockKey = StockManager.getStockKey();
-        const stockData = actor.getFlag(MODULE_ID, `${stockKey}.items`) || {};
-        const itemStock = stockData[key];
-
-        if (!itemStock?.stockpile || itemStock.stockpile.u) return { ok: true };
-
-        const currentQty = itemStock.stockpile.q ?? 0;
-        if (currentQty < amount) return { ok: false, reason: "out_of_stock" };
-
-        stockData[key].stockpile.q = currentQty - amount;
-        const version = actor.getFlag(MODULE_ID, `${stockKey}.version`) || 1;
-
-        await actor.update({
-            [`flags.${MODULE_ID}.${stockKey}.items`]: stockData,
-            [`flags.${MODULE_ID}.${stockKey}.version`]: version + 1
-        });
+    // --- Party Funds ---
+    // The actor is never taken from the message: the sender could name any actor in the world.
+    registerGMQuery("depositToParty", ({ amount }) => fundsQueue.add(async () => {
+        const party = getPartyActor();
+        if (!party) return { ok: false, reason: "no_party_actor" };
+        if (!isAmount(amount)) return { ok: false, reason: "invalid_amount" };
+        await addGold(party, amount);
         return { ok: true };
-    });
+    }));
 
-    // --- Stock: Increment (sell) ---
-    registerGMQuery("incrementStock", async ({ uuid, amount }) => {
-        const actor = StockManager.getStoreActor();
-        if (!actor) return { ok: true };
-
-        if (!StockManager.isStockEnabled()) return { ok: true };
-
-        const key = StockManager.sanitizeKey(uuid);
-        const stockKey = StockManager.getStockKey();
-        const stockData = actor.getFlag(MODULE_ID, `${stockKey}.items`) || {};
-        const itemStock = stockData[key];
-
-        if (itemStock?.stockpile?.u) return { ok: true };
-
-        const currentQty = itemStock?.stockpile?.q;
-
-        if (currentQty === null || currentQty === undefined) {
-            stockData[key] = { stockpile: { q: amount, r: 0, u: false } };
-        } else {
-            stockData[key].stockpile.q = currentQty + amount;
-        }
-
-        const version = actor.getFlag(MODULE_ID, `${stockKey}.version`) || 1;
-        await actor.update({
-            [`flags.${MODULE_ID}.${stockKey}.items`]: stockData,
-            [`flags.${MODULE_ID}.${stockKey}.version`]: version + 1
-        });
+    registerGMQuery("withdrawFromParty", ({ amount }) => fundsQueue.add(async () => {
+        const party = getPartyActor();
+        if (!party) return { ok: false, reason: "no_party_actor" };
+        if (!isAmount(amount)) return { ok: false, reason: "invalid_amount" };
+        if (getActorWealth(party) < amount) return { ok: false, reason: "insufficient_funds" };
+        await deductGold(party, amount);
         return { ok: true };
-    });
-
-    // --- Party Funds: Deposit ---
-    registerGMQuery("depositToParty", async ({ partyActorId, amount }) => {
-        const partyActor = game.actors.get(partyActorId);
-        if (!partyActor) return { ok: false, reason: "no_party_actor" };
-
-        await addGold(partyActor, amount);
-        return { ok: true };
-    });
-
-    // --- Party Funds: Withdraw ---
-    registerGMQuery("withdrawFromParty", async ({ partyActorId, amount }) => {
-        const partyActor = game.actors.get(partyActorId);
-        if (!partyActor) return { ok: false, reason: "no_party_actor" };
-
-        // Re-read balance inside the handler — this is the atomic check
-        if (getActorWealth(partyActor) < amount) return { ok: false, reason: "insufficient_funds" };
-
-        await deductGold(partyActor, amount);
-        return { ok: true };
-    });
+    }));
 
     // --- Party Inventory: Sell ---
     // Removes one unit of an item from the Party Actor and credits the sale price to the
-    // party's own wealth (not the selling player's). Delegated to the GM
-    // because players only hold Observer access on the Party Actor.
-    registerGMQuery("sellFromParty", async ({ partyActorId, itemId, amount }) => {
-        const partyActor = game.actors.get(partyActorId);
-        if (!partyActor) return { ok: false, reason: "no_party_actor" };
-
-        const item = partyActor.items.get(itemId);
-        if (!item) return { ok: false, reason: "item_not_found" };
-
-        await removeOneUnit(item);
-        await addGold(partyActor, amount);
+    // party's own wealth (not the selling player's).
+    registerGMQuery("sellFromParty", ({ itemId, amount }, { user }) => fundsQueue.add(async () => {
+        const party = getPartyActor();
+        if (!party) return { ok: false, reason: "no_party_actor" };
+        if (!party.testUserPermission(user, "OWNER")) return { ok: false, reason: "not_owner" };
+        if (!isAmount(amount)) return { ok: false, reason: "invalid_amount" };
+        if (!await removeOneUnit(party.items.get(itemId))) return { ok: false, reason: "item_not_found" };
+        await addGold(party, amount);
         return { ok: true };
-    });
+    }));
 
     // --- Negotiation: Start ---
     // Player initiates a price negotiation. Checks the global lock and writes
@@ -155,7 +136,7 @@ export function registerQueryHandlers() {
         if (!game.settings.get(MODULE_ID, "negotiationsEnabled"))
             return { ok: false, reason: "disabled" };
 
-        const partyActor = StockManager.getStoreActor();
+        const partyActor = getPartyActor();
         if (!partyActor) return { ok: false, reason: "no_party_actor" };
 
         const existing = partyActor.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
@@ -186,7 +167,7 @@ export function registerQueryHandlers() {
     // Handles all GM-side responses (counter, accept, reject) and the
     // player's final offer submission, which routes through the GM for the write.
     registerGMQuery("gmRespondNeg", async ({ action, value }) => {
-        const partyActor = StockManager.getStoreActor();
+        const partyActor = getPartyActor();
         if (!partyActor) return { ok: false, reason: "no_party_actor" };
 
         const flag = partyActor.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
@@ -254,7 +235,7 @@ export function registerQueryHandlers() {
     // Clears the active negotiation flag. Called by the player on close,
     // by the GM's force-cancel button, and after purchase execution completes.
     registerGMQuery("cancelNegotiation", async () => {
-        const partyActor = StockManager.getStoreActor();
+        const partyActor = getPartyActor();
         if (!partyActor) return { ok: false, reason: "no_party_actor" };
 
         const flag = partyActor.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
@@ -275,25 +256,20 @@ export function registerQueryHandlers() {
 // Callers — each resolves to the handler's answer, or to a `reason` of "no_gm" or "query_failed"
 // ---------------------------------------------------------------
 
-/** Takes `amount` units of an item out of the store's stock. */
-export const queryDecrementStock = (uuid, amount = 1) =>
-    callGM("decrementStock", { uuid, amount });
+/** Takes one unit of an item out of the store's stock. */
+export const queryDecrementStock = uuid => callGM("decrementStock", { uuid });
 
-/** Puts `amount` units of an item back into the store's stock. */
-export const queryIncrementStock = (uuid, amount = 1) =>
-    callGM("incrementStock", { uuid, amount });
+/** Puts one unit of an item back into the store's stock. */
+export const queryIncrementStock = uuid => callGM("incrementStock", { uuid });
 
 /** Adds gold to the Party Actor. */
-export const queryDepositToParty = (partyActorId, amount) =>
-    callGM("depositToParty", { partyActorId, amount });
+export const queryDepositToParty = amount => callGM("depositToParty", { amount });
 
 /** Takes gold from the Party Actor. The balance is checked on the GM's side. */
-export const queryWithdrawFromParty = (partyActorId, amount) =>
-    callGM("withdrawFromParty", { partyActorId, amount });
+export const queryWithdrawFromParty = amount => callGM("withdrawFromParty", { amount });
 
 /** Removes one unit of an item from the Party Actor and credits the party with `amount`. */
-export const querySellFromParty = (partyActorId, itemId, amount) =>
-    callGM("sellFromParty", { partyActorId, itemId, amount });
+export const querySellFromParty = (itemId, amount) => callGM("sellFromParty", { itemId, amount });
 
 /**
  * Starts a price negotiation.

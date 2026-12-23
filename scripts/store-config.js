@@ -12,7 +12,7 @@ import {
     MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE,
     EXCLUDED_SYSTEM_PACKS, CATEGORY_ICONS, VENDOR_RELATION_LEVELS
 } from "./store-constants.js";
-import { getValidItemTypes, getItemTier, getOriginalName, showStoreDialog } from "./store-utils.js";
+import { getPartyActor, getValidItemTypes, getItemTier, getOriginalName, showStoreDialog } from "./store-utils.js";
 import {
     getRelationMultiplier, getPresenceMultiplier,
     formatRelationBadge, formatPresenceBadge, formatTotalBadge
@@ -79,7 +79,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
         const showStockQuantity = game.settings.get(MODULE_ID, "showStockQuantity");
         const negotiationsEnabled = game.settings.get(MODULE_ID, "negotiationsEnabled");
 
-        const storeActor = StockManager.getStoreActor();
+        const storeActor = getPartyActor();
         const stockKey = StockManager.getStockKey();
         const categoryDefaults = storeActor?.getFlag(MODULE_ID, `${stockKey}.categoryDefaults`) ||
             StockManager._getDefaultCategorySettings();
@@ -831,7 +831,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
 
         if (!confirmed) return;
 
-        const storeActor = StockManager.getStoreActor();
+        const storeActor = getPartyActor();
         const categoryDefaults = {};
 
         const stockInputs = this.element.querySelectorAll("input.stock-tier-input");
@@ -1053,7 +1053,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
         await game.settings.set(MODULE_ID, "negotiationsEnabled", expanded.negotiationsEnabled || false);
 
         if (expanded.stockDefaults) {
-            const actor = StockManager.getStoreActor();
+            const actor = getPartyActor();
             if (actor) {
                 const settingsStockKey = StockManager.getStockKey();
                 await actor.update({

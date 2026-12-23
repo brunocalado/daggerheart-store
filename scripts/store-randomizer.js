@@ -9,7 +9,7 @@
 import { PRICE_DATA, PACK_MAPPING } from "./price-data.js";
 import { StockManager } from "./stock-manager.js";
 import { MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE } from "./store-constants.js";
-import { getValidItemTypes, getItemTier, extractPriceFromDescription, getOriginalName, showStoreDialog } from "./store-utils.js";
+import { getPartyActor, getValidItemTypes, getItemTier, extractPriceFromDescription, getOriginalName, showStoreDialog } from "./store-utils.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -101,7 +101,7 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
         categories = categories.filter(c => !hiddenCategories[c.key]);
 
         // Hoist store actor lookups outside the loop — they are the same for every category
-        const storeActor = StockManager.getStoreActor();
+        const storeActor = getPartyActor();
         const stockKey = StockManager.getStockKey();
         const categoryDefaults = storeActor?.getFlag(MODULE_ID, `${stockKey}.categoryDefaults`) || StockManager._getDefaultCategorySettings();
 
@@ -498,7 +498,7 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
         // Apply stock quantities if qtyMax > 0 and stock system is enabled
         const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled");
         if (stockEnabled && qtyMax > 0) {
-            const actor = StockManager.getStoreActor();
+            const actor = getPartyActor();
             if (actor) {
                 const stockKey = StockManager.getStockKey();
                 const stockItems = actor.getFlag(MODULE_ID, `${stockKey}.items`) || {};

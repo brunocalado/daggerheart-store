@@ -16,6 +16,14 @@ import { MODULE_ID, VALID_ITEM_TYPES, STORE_FLAGS } from "./store-constants.js";
 
 const { DialogV2 } = foundry.applications.api;
 
+/**
+ * The actor configured to hold the party's funds, the store's stock and the negotiation.
+ * @returns {Actor|null}
+ */
+export function getPartyActor() {
+    return game.actors.get(game.settings.get(MODULE_ID, "partyActorId")) ?? null;
+}
+
 // --- Item Helpers ---
 
 /**
@@ -100,12 +108,15 @@ export function getUnidentifiedDisplayData(doc) {
  * Removes one unit of an owned item. Daggerheart stacks identical loot and consumables on a
  * character, and every inventory type on a party, in `system.quantity`; deleting the document
  * would throw away the whole stack for the price of one.
- * @param {Item} item
+ * @param {Item} [item]
+ * @returns {Promise<boolean>} False when there was no unit to remove: no item, or an empty stack
  */
 export async function removeOneUnit(item) {
-    const quantity = item.system.quantity ?? 1;
-    if (quantity > 1) return item.update({ "system.quantity": quantity - 1 });
-    return item.delete();
+    const quantity = item?.system.quantity ?? 1;
+    if (!item || quantity < 1) return false;
+    if (quantity > 1) await item.update({ "system.quantity": quantity - 1 });
+    else await item.delete();
+    return true;
 }
 
 // --- Currency Helpers ---

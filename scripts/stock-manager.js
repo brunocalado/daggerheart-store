@@ -7,6 +7,7 @@
  */
 
 import { queryDecrementStock, queryIncrementStock } from "./socket.js";
+import { getPartyActor } from "./store-utils.js";
 
 /**
  * StockManager - Manages the limited stock system.
@@ -62,25 +63,11 @@ export class StockManager {
     }
 
     /**
-     * Obtém o actor de inventário da loja (Party Actor configurado)
-     * @returns {Actor|null}
-     */
-    static getStoreActor() {
-        const partyActorId = game.settings.get(this.MODULE_ID, "partyActorId");
-        if (!partyActorId) return null;
-
-        const actor = game.actors.get(partyActorId);
-        if (!actor) return null;
-
-        return actor;
-    }
-
-    /**
      * Inicializa dados de estoque no Party Actor se não existirem
      * @returns {boolean} Sucesso
      */
     static async initializeStockData() {
-        const actor = this.getStoreActor();
+        const actor = getPartyActor();
         if (!actor) return false;
 
         if (!game.user.isGM) return false;
@@ -121,7 +108,7 @@ export class StockManager {
     static getStock(itemUuid) {
         if (!this.isStockEnabled()) return null;
 
-        const actor = this.getStoreActor();
+        const actor = getPartyActor();
         if (!actor) return null;
 
         const stockData = actor.getFlag(this.MODULE_ID, `${this.getStockKey()}.items`) || {};
@@ -140,7 +127,7 @@ export class StockManager {
     static isUnlimited(itemUuid) {
         if (!this.isStockEnabled()) return false;
 
-        const actor = this.getStoreActor();
+        const actor = getPartyActor();
         if (!actor) return false;
 
         const stockData = actor.getFlag(this.MODULE_ID, `${this.getStockKey()}.items`) || {};
@@ -163,7 +150,7 @@ export class StockManager {
             return false;
         }
 
-        const actor = this.getStoreActor();
+        const actor = getPartyActor();
         if (!actor) return false;
 
         try {
@@ -189,33 +176,31 @@ export class StockManager {
     }
 
     /**
-     * Decrements stock for an item via GM query to avoid race conditions.
+     * Takes one unit of an item out of the stock, on the GM's side.
      * @param {string} itemUuid - Item UUID
-     * @param {number} amount - Quantity to decrement
      * @returns {Promise<boolean>} Whether the decrement succeeded
      */
-    static async decrementStock(itemUuid, amount = 1) {
+    static async decrementStock(itemUuid) {
         if (!this.isStockEnabled()) return true;
-        const actor = this.getStoreActor();
+        const actor = getPartyActor();
         if (!actor) return true;
 
-        const result = await queryDecrementStock(itemUuid, amount);
+        const result = await queryDecrementStock(itemUuid);
         // Without a GM nobody can write the count, and the trade goes on without it.
         return result.ok || result.reason === "no_gm";
     }
 
     /**
-     * Increments stock for an item via GM query to avoid race conditions.
+     * Puts one unit of an item back into the stock, on the GM's side.
      * @param {string} itemUuid - Item UUID
-     * @param {number} amount - Quantity to increment
      * @returns {Promise<boolean>} Whether the increment succeeded
      */
-    static async incrementStock(itemUuid, amount = 1) {
+    static async incrementStock(itemUuid) {
         if (!this.isStockEnabled()) return true;
-        const actor = this.getStoreActor();
+        const actor = getPartyActor();
         if (!actor) return true;
 
-        const result = await queryIncrementStock(itemUuid, amount);
+        const result = await queryIncrementStock(itemUuid);
         // Without a GM nobody can write the count, and the trade goes on without it.
         return result.ok || result.reason === "no_gm";
     }
@@ -264,7 +249,7 @@ export class StockManager {
     static async batchApplyDefaults(categoryDefaults, getItemUuid, progressCallback = null) {
         if (!game.user.isGM) return 0;
 
-        const actor = this.getStoreActor();
+        const actor = getPartyActor();
         if (!actor) return 0;
 
         const { PRICE_DATA } = await import("./price-data.js");
@@ -326,7 +311,7 @@ export class StockManager {
     static async resetAllStock() {
         if (!game.user.isGM) return;
 
-        const actor = this.getStoreActor();
+        const actor = getPartyActor();
         if (!actor) return;
 
         try {

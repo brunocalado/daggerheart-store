@@ -14,7 +14,7 @@
  */
 
 import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
-import { getChatWhisperRecipients, buildChatCard, getSystemCurrency, formatPrice } from "./store-utils.js";
+import { getPartyActor, getChatWhisperRecipients, buildChatCard, getSystemCurrency, formatPrice } from "./store-utils.js";
 import { queryCancelNegotiation, queryAcceptCounter, querySubmitFinalOffer } from "./socket.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
@@ -84,7 +84,7 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
     async _preClose(options) {
         if (options?.force) return;
 
-        const partyActor = this._getPartyActor();
+        const partyActor = getPartyActor();
         const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
         if (!flag?.active || flag.playerId !== game.user.id) return;
 
@@ -108,7 +108,7 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
      * @returns {Promise<object>}
      */
     async _prepareContext(options) {
-        const partyActor = this._getPartyActor();
+        const partyActor = getPartyActor();
         const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY) ?? {};
         const stage      = flag.stage ?? NEGOTIATION_STAGES.PENDING_GM;
 
@@ -138,7 +138,7 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
      * @param {HTMLElement}  target
      */
     async _onAcceptCounter(event, target) {
-        const partyActor = this._getPartyActor();
+        const partyActor = getPartyActor();
         const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
         if (!flag?.gmCounter) return;
 
@@ -167,7 +167,7 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
             return ui.notifications.warn("Please enter a valid offer amount.");
         }
 
-        const flag = this._getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
+        const flag = getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
         if (flag?.type === "sell" && finalOffer < (flag.basePrice ?? 0)) {
             return ui.notifications.warn("Sell offer cannot be lower than the base price.");
         }
@@ -204,7 +204,7 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
      * or re-renders to reflect the new stage.
      */
     _onFlagChanged() {
-        const flag = this._getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
+        const flag = getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
 
         if (flag?.stage === NEGOTIATION_STAGES.ACCEPTED && flag.playerId === game.user.id) {
             // Purchase will be executed by the module.js global updateActor hook.
@@ -259,14 +259,5 @@ export class PlayerNegotiationApp extends HandlebarsApplicationMixin(Application
         if (whisperTo) chatData.whisper = whisperTo;
 
         await foundry.documents.ChatMessage.create(chatData);
-    }
-
-    /**
-     * Returns the configured Party Actor, or null if none is set.
-     * @returns {Actor|null}
-     */
-    _getPartyActor() {
-        const id = game.settings.get(MODULE_ID, "partyActorId");
-        return id ? (game.actors.get(id) ?? null) : null;
     }
 }

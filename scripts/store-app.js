@@ -1497,7 +1497,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
         const hasPartyActor = !!(partyActorId && game.actors.get(partyActorId));
         const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled") && hasPartyActor;
-        if (stockEnabled && itemUuid) await StockManager.incrementStock(itemUuid, 1);
+        if (stockEnabled && itemUuid) await StockManager.incrementStock(itemUuid);
 
         await addGold(userActor, sellPrice);
 
@@ -1550,14 +1550,14 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         if (blockedSaleItems[itemName]) return ui.notifications.warn("This item cannot be sold.");
         if (!itemId) return ui.notifications.warn(`Could not find "${itemName}" in the party inventory.`);
 
-        const result = await querySellFromParty(partyActorId, itemId, sellPrice);
+        const result = await querySellFromParty(itemId, sellPrice);
         if (!result.ok) {
             if (result.reason === "item_not_found") return ui.notifications.warn(`The party no longer has a "${itemName}" to sell.`);
             return ui.notifications.error("Failed to sell the item from the party inventory.");
         }
 
         const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled") && !!partyActor;
-        if (stockEnabled && itemUuid) await StockManager.incrementStock(itemUuid, 1);
+        if (stockEnabled && itemUuid) await StockManager.incrementStock(itemUuid);
 
         const borderColor = this._getBorderColor("sell");
         const sellerName = game.user.character?.name ?? game.user.name;
@@ -1839,7 +1839,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                             // Deduct from own actor first (player has Owner on their own actor)
                             await deductGold(userActor, amount);
                             // Deposit to Party Actor via GM query
-                            const depositResult = await queryDepositToParty(partyActor.id, amount);
+                            const depositResult = await queryDepositToParty(amount);
                             if (!depositResult.ok) {
                                 // Rollback: refund the player
                                 await addGold(userActor, amount);
@@ -1848,7 +1848,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                             storeApp._createTransferChatMessage(userActor, partyActor, amount, "deposit");
                         } else {
                             // Balance check happens server-side in the GM handler against live data
-                            const withdrawResult = await queryWithdrawFromParty(partyActor.id, amount);
+                            const withdrawResult = await queryWithdrawFromParty(amount);
                             if (!withdrawResult.ok) {
                                 if (withdrawResult.reason === "insufficient_funds") return ui.notifications.warn("Insufficient party funds.");
                                 return ui.notifications.error("Failed to withdraw funds. Please try again.");
@@ -2007,7 +2007,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             if (payer.amount <= 0) continue;
             // Party Actor writes go through GM query to avoid race conditions
             if (payer.actor.id === partyId) {
-                const result = await queryWithdrawFromParty(payer.actor.id, payer.amount);
+                const result = await queryWithdrawFromParty(payer.amount);
                 if (!result.ok) {
                     return ui.notifications.error("Failed to deduct party funds. Purchase cancelled.");
                 }
@@ -2025,7 +2025,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         const hasPartyActor = !!(partyActorId && game.actors.get(partyActorId));
         const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled") && hasPartyActor;
         if (stockEnabled) {
-            const success = await StockManager.decrementStock(itemUuid, 1);
+            const success = await StockManager.decrementStock(itemUuid);
             if (!success) ui.notifications.warn("Stock depleted during purchase. Item added but stock was not updated.");
         }
 

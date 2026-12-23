@@ -528,14 +528,14 @@ Hooks.on("updateActor", async (actor, changes, options, userId) => {
                 // hold Observer access on it. Proceeds go to the party's own wealth.
                 const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
                 if (fullFlag.itemId && partyActorId) {
-                    const sellResult = await querySellFromParty(partyActorId, fullFlag.itemId, fullFlag.agreedPrice);
+                    const sellResult = await querySellFromParty(fullFlag.itemId, fullFlag.agreedPrice);
                     if (!sellResult.ok) {
                         ui.notifications.error("Could not complete the party sale. The item may already be gone.");
                     } else {
                         const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled");
                         if (stockEnabled && fullFlag.itemUuid) {
                             const { StockManager } = await import("./stock-manager.js");
-                            await StockManager.incrementStock(fullFlag.itemUuid, 1);
+                            await StockManager.incrementStock(fullFlag.itemUuid);
                         }
                     }
                 }
@@ -547,7 +547,7 @@ Hooks.on("updateActor", async (actor, changes, options, userId) => {
                 const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled");
                 if (stockEnabled && fullFlag.itemUuid) {
                     const { StockManager } = await import("./stock-manager.js");
-                    await StockManager.incrementStock(fullFlag.itemUuid, 1);
+                    await StockManager.incrementStock(fullFlag.itemUuid);
                 }
 
                 await addGold(userActor, fullFlag.agreedPrice);

@@ -14,7 +14,7 @@
  */
 
 import { MODULE_ID, NEGOTIATION_FLAG_KEY, NEGOTIATION_STAGES } from "./store-constants.js";
-import { getSystemCurrency, getActorWealth } from "./store-utils.js";
+import { getPartyActor, getSystemCurrency, getActorWealth } from "./store-utils.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
@@ -152,7 +152,7 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
             return ui.notifications.warn("Please enter a valid counter-offer amount.");
         }
 
-        const partyActor = this._getPartyActor();
+        const partyActor = getPartyActor();
         const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
         if (!flag?.active) return;
 
@@ -176,7 +176,7 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
      * @param {HTMLElement}  target
      */
     async _onAccept(event, target) {
-        const partyActor = this._getPartyActor();
+        const partyActor = getPartyActor();
         const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
         if (!flag?.active) return;
 
@@ -215,7 +215,7 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
      * @param {HTMLElement}  target
      */
     async _onReject(event, target) {
-        const partyActor = this._getPartyActor();
+        const partyActor = getPartyActor();
         const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
         if (!flag?.active) return;
 
@@ -290,7 +290,7 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
      * @returns {Promise<void>}
      */
     async _cancelFlag() {
-        const partyActor = this._getPartyActor();
+        const partyActor = getPartyActor();
         const flag       = partyActor?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY);
         if (!flag) return;
 
@@ -307,15 +307,6 @@ export class GMNegotiationApp extends HandlebarsApplicationMixin(ApplicationV2) 
      * @returns {object|null}
      */
     _getFlag() {
-        return this._getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY) ?? null;
-    }
-
-    /**
-     * Returns the configured Party Actor, or null if none is set.
-     * @returns {Actor|null}
-     */
-    _getPartyActor() {
-        const id = game.settings.get(MODULE_ID, "partyActorId");
-        return id ? (game.actors.get(id) ?? null) : null;
+        return getPartyActor()?.getFlag(MODULE_ID, NEGOTIATION_FLAG_KEY) ?? null;
     }
 }
