@@ -1,5 +1,6 @@
 # Unreleased
 
+- [Breaking][Changed] Requires Daggerheart 2.14.1 or later. Verified with Daggerheart 2.14.1.
 - [Breaking][Changed] Players can only buy from the store while a GM is connected. Without one, the store says so and charges nothing.
 - [Changed] A finished negotiation posts one chat message, sent when the deal is done.
 - [Fixed] The damage arrow in the weapon comparison now takes the character's Proficiency into account. Before, it could point the wrong way from Proficiency 2 on.

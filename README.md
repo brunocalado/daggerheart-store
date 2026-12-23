@@ -96,7 +96,7 @@ Install it from the Foundry VTT module browser, or use this manifest link:
 https://github.com/brunocalado/daggerheart-store/releases/latest/download/module.json
 ```
 
-It needs Foundry VTT 14 and the Daggerheart system 2.8.1 or newer, and was verified with Daggerheart 2.11.2.
+It needs Foundry VTT 14 and the Daggerheart system 2.14.1 or newer, and was verified with Daggerheart 2.14.1.
 
 ## ⚖️ Credits and License
 

@@ -228,8 +228,6 @@ export const PRICE_DATA = {
         "Advanced Whipsword": { price: 620, tier: 3 },
         "Soldier's Pike": { price: 650, tier: 3 },
         "Singing Sword": { price: 660, tier: 3 },
-        // Priced and listed as tier 3: the system marks it tier 1, but its d8+7 damage
-        // matches the tier 3 weapons. Drop to tier 1 here if the system ever confirms tier 1.
         "Bladed Star": { price: 680, tier: 3 },
         "Platinum Estoc": { price: 680, tier: 3 },
         "Advanced Katana": { price: 700, tier: 3 },
