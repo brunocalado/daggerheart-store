@@ -1,4 +1,4 @@
-# Unreleased
+# 0.9.0
 
 - [Breaking][Changed] Requires Daggerheart 2.14.1 or later. Verified with Daggerheart 2.14.1.
 - [Breaking][Changed] Players can only buy from the store while a GM is connected. Without one, the store says so and charges nothing.
