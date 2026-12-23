@@ -61,7 +61,7 @@ export class StoreItemTagger extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     static DEFAULT_OPTIONS = {
-        id: "daggerheart-store-tagger",
+        id: `${MODULE_ID}-tagger`,
         tag: "form",
         form: {
             closeOnSubmit: false
@@ -72,7 +72,7 @@ export class StoreItemTagger extends HandlebarsApplicationMixin(ApplicationV2) {
             resizable: true
         },
         position: { width: 400, height: "auto" },
-        classes: ["daggerheart-store-tagger"],
+        classes: [`${MODULE_ID}-tagger`],
         actions: {
             saveTags: StoreItemTagger.prototype._onSaveTags,
             clearItem: StoreItemTagger.prototype._onClearItem,
@@ -82,7 +82,7 @@ export class StoreItemTagger extends HandlebarsApplicationMixin(ApplicationV2) {
 
     static PARTS = {
         main: {
-            template: "modules/daggerheart-store/templates/item-tagger.hbs"
+            template: `modules/${MODULE_ID}/templates/item-tagger.hbs`
         }
     };
 

@@ -17,7 +17,7 @@ import { NegotiationApp } from "./store-negotiation-app.js";
 
 export class GMNegotiationApp extends NegotiationApp {
     static DEFAULT_OPTIONS = {
-        id: "daggerheart-store-negotiation-gm",
+        id: `${MODULE_ID}-negotiation-gm`,
         window: {
             title:     "Negotiation Request",
             icon:      "fas fa-handshake",
@@ -25,7 +25,7 @@ export class GMNegotiationApp extends NegotiationApp {
             controls:  []
         },
         position: { width: 340, height: "auto" },
-        classes:  ["daggerheart-store-negotiation-gm"],
+        classes:  [`${MODULE_ID}-negotiation-gm`],
         actions: {
             counter:  GMNegotiationApp.prototype._onCounter,
             accept:   GMNegotiationApp.prototype._onAccept,
@@ -35,7 +35,7 @@ export class GMNegotiationApp extends NegotiationApp {
     };
 
     static PARTS = {
-        main: { template: "modules/daggerheart-store/templates/gm-negotiation.hbs" }
+        main: { template: `modules/${MODULE_ID}/templates/gm-negotiation.hbs` }
     };
 
     // ---------------------------------------------------------------

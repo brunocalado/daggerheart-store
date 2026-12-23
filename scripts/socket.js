@@ -96,8 +96,7 @@ async function changeStock(uuid, delta) {
         // An item sold to the store without a stock entry gets one, limited to what was sold.
         ...(stockpile
             ? { [`${path}.items.${key}.stockpile.q`]: quantity }
-            : { [`${path}.items.${key}`]: { stockpile: { q: quantity, r: 0, u: false } } }),
-        [`${path}.version`]: (stock.version || 1) + 1
+            : { [`${path}.items.${key}`]: { stockpile: { q: quantity, r: 0, u: false } } })
     });
     return { ok: true, tracked: true };
 }

@@ -8,7 +8,7 @@
 
 import { StockManager } from "./stock-manager.js";
 import { getCategoryItems } from "./item-catalog.js";
-import { MODULE_ID, STANDARD_CATEGORIES, CUSTOM_TAB } from "./store-constants.js";
+import { MODULE_ID, STANDARD_CATEGORIES, CUSTOM_TAB, INSTRUCTIONS_UUID } from "./store-constants.js";
 import { getPartyActor, parseWhole, showStoreDialog } from "./store-utils.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -35,7 +35,7 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     static DEFAULT_OPTIONS = {
-        id: "daggerheart-store-randomizer",
+        id: `${MODULE_ID}-randomizer`,
         tag: "div",
         window: {
             title: "Store Randomizer",
@@ -55,7 +55,7 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
 
     static PARTS = {
         main: {
-            template: "modules/daggerheart-store/templates/store-randomizer.hbs"
+            template: `modules/${MODULE_ID}/templates/store-randomizer.hbs`
         }
     };
 
@@ -199,7 +199,7 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
      * Handles opening the instructions journal
      */
     async _onOpenInstructions(event, target) {
-        const uuid = "Compendium.daggerheart-store.journals.JournalEntry.fIXCeXWeDbAu3uFg.JournalEntryPage.SqoXdZ1yaCPsXA9v";
+        const uuid = `${INSTRUCTIONS_UUID}.JournalEntryPage.SqoXdZ1yaCPsXA9v`;
         const page = await fromUuid(uuid);
         if (page) {
             const journal = page.parent;
@@ -325,11 +325,7 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
                     };
                 }
 
-                const version = actor.getFlag(MODULE_ID, `${stockKey}.version`) || 1;
-                await actor.update({
-                    [`flags.${MODULE_ID}.${stockKey}.items`]: stockItems,
-                    [`flags.${MODULE_ID}.${stockKey}.version`]: version + 1
-                });
+                await actor.setFlag(MODULE_ID, `${stockKey}.items`, stockItems);
             }
         }
     }

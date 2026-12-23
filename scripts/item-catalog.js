@@ -61,6 +61,8 @@ export async function getCategoryItems(category, load = loadPack) {
 /**
  * Every item of the store by name, which is how an actor's items are matched to it. A name found at
  * two prices counts at the lowest, so that nothing sells for more than it costs.
+ * Nothing is kept from one call to the next: a price from before the GM's last change would be worse
+ * than reading the compendiums again.
  * @returns {Promise<Map<string, {doc: Item, price: number}>>}
  */
 export async function buildStoreCatalogIndex() {

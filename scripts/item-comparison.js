@@ -65,7 +65,7 @@ function findEquippedItem(actor, category) {
  * @param {Object} equipped - Equipped item descriptor from formatItemForComparison
  * @param {Object} storeItem - Store item descriptor from formatItemForComparison
  */
-export function compareFeatures(equipped, storeItem) {
+function compareFeatures(equipped, storeItem) {
     if (equipped.features && equipped.features.length > 0) {
         const storeFeatureNames = (storeItem.features || []).map(f => f.name.toLowerCase());
         storeItem.lostFeatures = equipped.features
@@ -87,7 +87,7 @@ export function compareFeatures(equipped, storeItem) {
  * @param {Object} equipped - Equipped item descriptor from formatItemForComparison
  * @param {Object} storeItem - Store item descriptor from formatItemForComparison
  */
-export function addComparisonIndicators(equipped, storeItem) {
+function addComparisonIndicators(equipped, storeItem) {
     const rangeOrder = ["melee", "veryClose", "close", "far", "veryFar"];
 
     if (storeItem.isWeapon && equipped.isWeapon) {

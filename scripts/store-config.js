@@ -9,7 +9,7 @@
 import { StockManager } from "./stock-manager.js";
 import {
     MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE, CUSTOM_TAB,
-    EXCLUDED_SYSTEM_PACKS, CATEGORY_ICONS, VENDOR_RELATION_LEVELS
+    EXCLUDED_SYSTEM_PACKS, CATEGORY_ICONS, VENDOR_RELATION_LEVELS, INSTRUCTIONS_UUID
 } from "./store-constants.js";
 import {
     getPartyActor, getValidItemTypes, parseWhole, showStoreDialog
@@ -31,7 +31,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     static DEFAULT_OPTIONS = {
-        id: "daggerheart-store-config",
+        id: `${MODULE_ID}-config`,
         tag: "form",
         window: { title: "Store Configuration (GM)", icon: "fas fa-cogs", resizable: true },
         position: { width: 780, height: 740 },
@@ -47,7 +47,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
         }
     };
 
-    static PARTS = { form: { template: "modules/daggerheart-store/templates/store-config.hbs" } };
+    static PARTS = { form: { template: `modules/${MODULE_ID}/templates/store-config.hbs` } };
 
     async _prepareContext(options) {
         const priceMod = game.settings.get(MODULE_ID, "priceModifier");
@@ -75,7 +75,6 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
         const partyActorId = game.settings.get(MODULE_ID, "partyActorId");
         const hasPartyActor = !!(partyActorId && game.actors.get(partyActorId));
         const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled");
-        const showStockQuantity = game.settings.get(MODULE_ID, "showStockQuantity");
         const negotiationsEnabled = game.settings.get(MODULE_ID, "negotiationsEnabled");
 
         const storeActor = getPartyActor();
@@ -247,7 +246,6 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
             activeTab: this.currentTab,
             hasPartyActor: hasPartyActor,
             stockEnabled: stockEnabled,
-            showStockQuantity: showStockQuantity,
             negotiationsEnabled: negotiationsEnabled,
             stockCategoryDefaults: stockCategoryDefaults,
             epicIcon: epicIcon,
@@ -739,7 +737,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
      * Handles opening the instructions journal from Config
      */
     async _onOpenInstructions(event, target) {
-        const uuid = "Compendium.daggerheart-store.journals.JournalEntry.fIXCeXWeDbAu3uFg.JournalEntryPage.bbQY9zgHxE3hTplw";
+        const uuid = `${INSTRUCTIONS_UUID}.JournalEntryPage.bbQY9zgHxE3hTplw`;
         const page = await fromUuid(uuid);
         if (page) {
             const journal = page.parent;

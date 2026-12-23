@@ -6,7 +6,7 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import { MODULE_ID } from "./store-constants.js";
+import { MODULE_ID, INSTRUCTIONS_UUID } from "./store-constants.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -16,7 +16,7 @@ const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
  */
 export class StoreWelcome extends HandlebarsApplicationMixin(ApplicationV2) {
     static DEFAULT_OPTIONS = {
-        id: "daggerheart-store-welcome",
+        id: `${MODULE_ID}-welcome`,
         tag: "form",
         window: {
             title: "Welcome",
@@ -25,7 +25,7 @@ export class StoreWelcome extends HandlebarsApplicationMixin(ApplicationV2) {
             controls: []
         },
         position: { width: 500, height: "auto" },
-        classes: ["daggerheart-store-welcome"],
+        classes: [`${MODULE_ID}-welcome`],
         actions: {
             openJournal: StoreWelcome.prototype._onOpenJournal,
             closeWelcome: StoreWelcome.prototype._onCloseWelcome
@@ -34,14 +34,13 @@ export class StoreWelcome extends HandlebarsApplicationMixin(ApplicationV2) {
 
     static PARTS = {
         main: {
-            template: "modules/daggerheart-store/templates/welcome.hbs"
+            template: `modules/${MODULE_ID}/templates/welcome.hbs`
         }
     };
 
     async _prepareContext(options) {
         return {
-            // UUID provided in requirements
-            journalUuid: "Compendium.daggerheart-store.journals.JournalEntry.fIXCeXWeDbAu3uFg"
+            journalUuid: INSTRUCTIONS_UUID
         };
     }
 

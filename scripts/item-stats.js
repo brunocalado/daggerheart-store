@@ -135,7 +135,7 @@ export function getArmorSummary(doc) {
  * @param {Item} doc - The weapon item document
  * @returns {Object}
  */
-export function extractWeaponStats(doc) {
+function extractWeaponStats(doc) {
     try {
         const system = doc.system;
         if (!system.attack) return {};
@@ -164,7 +164,7 @@ export function extractWeaponStats(doc) {
  * @param {Item} doc - The armor item document
  * @returns {Object}
  */
-export function extractArmorStats(doc) {
+function extractArmorStats(doc) {
     try {
         const system = doc.system;
         return {

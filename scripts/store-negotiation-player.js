@@ -11,13 +11,13 @@
  * Opens when the player starts a negotiation. Closing it cancels the negotiation.
  */
 
-import { NEGOTIATION_STAGES } from "./store-constants.js";
+import { MODULE_ID, NEGOTIATION_STAGES } from "./store-constants.js";
 import { getSystemCurrency } from "./store-utils.js";
 import { NegotiationApp } from "./store-negotiation-app.js";
 
 export class PlayerNegotiationApp extends NegotiationApp {
     static DEFAULT_OPTIONS = {
-        id: "daggerheart-store-negotiation-player",
+        id: `${MODULE_ID}-negotiation-player`,
         window: {
             title:     "Negotiate Price",
             icon:      "fas fa-handshake",
@@ -25,7 +25,7 @@ export class PlayerNegotiationApp extends NegotiationApp {
             controls:  []
         },
         position: { width: 320, height: "auto" },
-        classes:  ["daggerheart-store-negotiation-player"],
+        classes:  [`${MODULE_ID}-negotiation-player`],
         actions: {
             acceptCounter: PlayerNegotiationApp.prototype._onAcceptCounter,
             submitFinal:   PlayerNegotiationApp.prototype._onSubmitFinal
@@ -33,7 +33,7 @@ export class PlayerNegotiationApp extends NegotiationApp {
     };
 
     static PARTS = {
-        main: { template: "modules/daggerheart-store/templates/player-negotiation.hbs" }
+        main: { template: `modules/${MODULE_ID}/templates/player-negotiation.hbs` }
     };
 
     // ---------------------------------------------------------------

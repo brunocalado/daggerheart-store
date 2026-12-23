@@ -8,6 +8,7 @@
 
 import { queryDecrementStock, queryIncrementStock } from "./socket.js";
 import { getCategoryItems } from "./item-catalog.js";
+import { MODULE_ID } from "./store-constants.js";
 import { getPartyActor } from "./store-utils.js";
 
 /**
@@ -16,39 +17,26 @@ import { getPartyActor } from "./store-utils.js";
  * Stock writes are delegated to the GM via the query system (socket.js).
  * Players do NOT need Owner permission on the Party Actor.
  *
- * Estrutura de dados:
- * stock: {
- *   version: number,
+ * Data structure:
+ * stock_<profile>: {
  *   items: {
  *     [sanitizedUuid]: { stockpile: { q: quantity, r: restockQuantity, u: unlimited } }
  *   },
  *   categoryDefaults: { [category]: { tier1, tier2, tier3, tier4 } }
  * }
  *
- * Nota: UUIDs são sanitizados (pontos substituídos por pipes) para evitar
- * conflitos com a notação de path do Foundry VTT.
- * Ex: "Compendium.daggerheart.weapons.Item.ABC123" -> "Compendium|daggerheart|weapons|Item|ABC123"
+ * UUIDs are sanitized (dots replaced by pipes) because Foundry reads a dot in a key as a path.
+ * E.g. "Compendium.daggerheart.weapons.Item.ABC123" -> "Compendium|daggerheart|weapons|Item|ABC123"
  */
 
 export class StockManager {
-    static MODULE_ID = "daggerheart-store";
-
     /**
-     * Sanitiza UUID para uso como chave de objeto (substitui pontos por pipes)
-     * @param {string} uuid - UUID original
-     * @returns {string} UUID sanitizado
+     * Turns a UUID into an object key (dots replaced by pipes)
+     * @param {string} uuid
+     * @returns {string}
      */
     static sanitizeKey(uuid) {
         return uuid.replace(/\./g, "|");
-    }
-
-    /**
-     * Restaura UUID original de uma chave sanitizada
-     * @param {string} key - Chave sanitizada
-     * @returns {string} UUID original
-     */
-    static unsanitizeKey(key) {
-        return key.replace(/\|/g, ".");
     }
 
     /**
@@ -58,14 +46,14 @@ export class StockManager {
      * @returns {string} e.g. "stock_Default", "stock_Blacksmith"
      */
     static getStockKey() {
-        const profile = game.settings.get(this.MODULE_ID, "currentProfile") || "Default";
+        const profile = game.settings.get(MODULE_ID, "currentProfile") || "Default";
         const safeProfile = profile.replace(/[^a-zA-Z0-9_-]/g, "_");
         return `stock_${safeProfile}`;
     }
 
     /**
-     * Inicializa dados de estoque no Party Actor se não existirem
-     * @returns {boolean} Sucesso
+     * Creates the active profile's stock on the Party Actor if it has none (GM only)
+     * @returns {Promise<boolean>} Whether the stock is there
      */
     static async initializeStockData() {
         const actor = getPartyActor();
@@ -75,17 +63,16 @@ export class StockManager {
 
         // Initialize stock bucket for the active profile if absent
         const stockKey = this.getStockKey();
-        const existingStock = actor.getFlag(this.MODULE_ID, stockKey);
+        const existingStock = actor.getFlag(MODULE_ID, stockKey);
         if (!existingStock) {
             try {
-                await actor.setFlag(this.MODULE_ID, stockKey, {
-                    version: 1,
+                await actor.setFlag(MODULE_ID, stockKey, {
                     items: {},
                     categoryDefaults: this._getDefaultCategorySettings()
                 });
-                console.log(`${this.MODULE_ID} | Stock data initialized for profile "${stockKey}"`);
+                console.log(`${MODULE_ID} | Stock data initialized for profile "${stockKey}"`);
             } catch (err) {
-                console.error(`${this.MODULE_ID} | Error initializing stock data:`, err);
+                console.error(`${MODULE_ID} | Error initializing stock data:`, err);
                 return false;
             }
         }
@@ -94,17 +81,17 @@ export class StockManager {
     }
 
     /**
-     * Verifica se o sistema de estoque está habilitado
+     * Whether the stock system is on
      * @returns {boolean}
      */
     static isStockEnabled() {
-        return game.settings.get(this.MODULE_ID, "stockEnabled") ?? false;
+        return game.settings.get(MODULE_ID, "stockEnabled") ?? false;
     }
 
     /**
-     * Obtém quantidade em estoque para um item
-     * @param {string} itemUuid - UUID do item (ex: "Compendium.daggerheart.weapons.Item.PC5EyEIq7NWBV0n5")
-     * @returns {number|null} Quantidade (null = ilimitado)
+     * Gets the quantity of an item in stock
+     * @param {string} itemUuid - E.g. "Compendium.daggerheart.weapons.Item.PC5EyEIq7NWBV0n5"
+     * @returns {number|null} The quantity (null = unlimited)
      */
     static getStock(itemUuid) {
         if (!this.isStockEnabled()) return null;
@@ -112,7 +99,7 @@ export class StockManager {
         const actor = getPartyActor();
         if (!actor) return null;
 
-        const stockData = actor.getFlag(this.MODULE_ID, `${this.getStockKey()}.items`) || {};
+        const stockData = actor.getFlag(MODULE_ID, `${this.getStockKey()}.items`) || {};
         const key = this.sanitizeKey(itemUuid);
         const itemStock = stockData[key];
 
@@ -121,9 +108,9 @@ export class StockManager {
     }
 
     /**
-     * Verifica se um item está explicitamente marcado como ilimitado
-     * @param {string} itemUuid - UUID do item
-     * @returns {boolean} True se ilimitado (u: true)
+     * Whether an item is explicitly marked as unlimited
+     * @param {string} itemUuid
+     * @returns {boolean}
      */
     static isUnlimited(itemUuid) {
         if (!this.isStockEnabled()) return false;
@@ -131,7 +118,7 @@ export class StockManager {
         const actor = getPartyActor();
         if (!actor) return false;
 
-        const stockData = actor.getFlag(this.MODULE_ID, `${this.getStockKey()}.items`) || {};
+        const stockData = actor.getFlag(MODULE_ID, `${this.getStockKey()}.items`) || {};
         const key = this.sanitizeKey(itemUuid);
         const itemStock = stockData[key];
 
@@ -139,15 +126,15 @@ export class StockManager {
     }
 
     /**
-     * Define quantidade em estoque para um item (GM only)
-     * @param {string} itemUuid - UUID do item
-     * @param {number} quantity - Quantidade
-     * @param {boolean} unlimited - Se true, ignora quantity
-     * @returns {boolean} Sucesso
+     * Sets the quantity of an item in stock (GM only)
+     * @param {string} itemUuid
+     * @param {number} quantity
+     * @param {boolean} unlimited - If true, the quantity is ignored
+     * @returns {Promise<boolean>} Whether it was set
      */
     static async setStock(itemUuid, quantity, unlimited = false) {
         if (!game.user.isGM) {
-            console.warn(`${this.MODULE_ID} | Only GM can set stock`);
+            console.warn(`${MODULE_ID} | Only GM can set stock`);
             return false;
         }
 
@@ -157,7 +144,7 @@ export class StockManager {
         try {
             const key = this.sanitizeKey(itemUuid);
             const stockKey = this.getStockKey();
-            const stockItems = actor.getFlag(this.MODULE_ID, `${stockKey}.items`) || {};
+            const stockItems = actor.getFlag(MODULE_ID, `${stockKey}.items`) || {};
             const existingRestock = stockItems[key]?.stockpile?.r;
 
             stockItems[key] = {
@@ -168,10 +155,10 @@ export class StockManager {
                 }
             };
 
-            await actor.setFlag(this.MODULE_ID, `${stockKey}.items`, stockItems);
+            await actor.setFlag(MODULE_ID, `${stockKey}.items`, stockItems);
             return true;
         } catch (err) {
-            console.error(`${this.MODULE_ID} | Error setting stock for "${itemUuid}":`, err);
+            console.error(`${MODULE_ID} | Error setting stock for "${itemUuid}":`, err);
             return false;
         }
     }
@@ -198,40 +185,6 @@ export class StockManager {
     }
 
     /**
-     * Define estoque em lote para uma categoria/tier (GM only)
-     * @param {string} categoryKey - Chave da categoria
-     * @param {number} tier - Tier do item
-     * @param {number} quantity - Quantidade
-     * @param {boolean} unlimited - Se ilimitado
-     * @param {Function} getItemUuid - Função para obter UUID do item pelo nome
-     * @returns {boolean} Sucesso
-     */
-    static async bulkSetCategoryStock(categoryKey, tier, quantity, unlimited = false, getItemUuid) {
-        if (!game.user.isGM) return false;
-
-        try {
-            const { PRICE_DATA } = await import("./price-data.js");
-            const categoryItems = PRICE_DATA[categoryKey] || {};
-
-            const updates = [];
-            for (const [itemName, data] of Object.entries(categoryItems)) {
-                if (data.tier === tier) {
-                    const uuid = getItemUuid ? getItemUuid(itemName) : null;
-                    if (uuid) {
-                        updates.push(this.setStock(uuid, quantity, unlimited));
-                    }
-                }
-            }
-
-            await Promise.all(updates);
-            return true;
-        } catch (err) {
-            console.error(`${this.MODULE_ID} | Error in bulk set for ${categoryKey} tier ${tier}:`, err);
-            return false;
-        }
-    }
-
-    /**
      * Sets the stock of every item of the standard categories to its category and tier's default.
      * @param {Object} categoryDefaults - Default quantities by category and tier
      * @returns {Promise<number>} Number of items updated
@@ -246,17 +199,12 @@ export class StockManager {
             }
         }
 
-        const stockKey = this.getStockKey();
-        const version = actor.getFlag(this.MODULE_ID, `${stockKey}.version`) || 1;
-        await actor.update({
-            [`flags.${this.MODULE_ID}.${stockKey}.items`]: items,
-            [`flags.${this.MODULE_ID}.${stockKey}.version`]: version + 1
-        });
+        await actor.setFlag(MODULE_ID, `${this.getStockKey()}.items`, items);
         return Object.keys(items).length;
     }
 
     /**
-     * Reseta estoque para quantidades originais (restock completo) - GM only
+     * Puts every limited item back to its restock quantity (GM only)
      */
     static async resetAllStock() {
         if (!game.user.isGM) return;
@@ -266,7 +214,7 @@ export class StockManager {
 
         try {
             const stockKey = this.getStockKey();
-            const stockData = actor.getFlag(this.MODULE_ID, `${stockKey}.items`) || {};
+            const stockData = actor.getFlag(MODULE_ID, `${stockKey}.items`) || {};
             let hasChanges = false;
 
             for (const [key, itemStock] of Object.entries(stockData)) {
@@ -276,21 +224,14 @@ export class StockManager {
                 }
             }
 
-            if (hasChanges) {
-                const version = actor.getFlag(this.MODULE_ID, `${stockKey}.version`) || 1;
-                await actor.update({
-                    [`flags.${this.MODULE_ID}.${stockKey}.items`]: stockData,
-                    [`flags.${this.MODULE_ID}.${stockKey}.version`]: version + 1
-                });
-            }
+            if (hasChanges) await actor.setFlag(MODULE_ID, `${stockKey}.items`, stockData);
         } catch (err) {
-            console.error(`${this.MODULE_ID} | Error during full restock:`, err);
+            console.error(`${MODULE_ID} | Error during full restock:`, err);
         }
     }
 
     /**
-     * Retorna configurações padrão de estoque por categoria
-     * @private
+     * The default stock quantities by category and tier
      */
     static _getDefaultCategorySettings() {
         return {

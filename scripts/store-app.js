@@ -11,7 +11,7 @@ import { StoreConfig } from "./store-config.js";
 import { StoreRandomizer } from "./store-randomizer.js";
 import {
     MODULE_ID, STANDARD_CATEGORIES, CUSTOM_TAB, SELL_TAB, PARTY_SELL_TAB, TIER_LABELS,
-    VENDOR_RELATION_LEVELS, NEGOTIATION_FLAG_KEY, PROFILE_SETTINGS
+    VENDOR_RELATION_LEVELS, NEGOTIATION_FLAG_KEY, PROFILE_SETTINGS, COINS_SOUND
 } from "./store-constants.js";
 import {
     getValidItemTypes, getItemHeader, getSystemCurrency, formatPrice, getActorWealth, deductGold, addGold,
@@ -66,7 +66,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
     }
 
     static DEFAULT_OPTIONS = {
-        id: "daggerheart-store",
+        id: MODULE_ID,
         tag: "form",
         window: {
             title: "Daggerheart: Store",
@@ -75,7 +75,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             controls: []
         },
         position: { width: 950, height: 700 },
-        classes: ["daggerheart-store"],
+        classes: [MODULE_ID],
         actions: {
             buyItem: DaggerheartStore.prototype._onBuyItem,
             sellItem: DaggerheartStore.prototype._onSellItem,
@@ -116,7 +116,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
     static PARTS = {
         main: {
-            template: "modules/daggerheart-store/templates/store.hbs",
+            template: `modules/${MODULE_ID}/templates/store.hbs`,
             scrollable: [".content"]
         }
     };
@@ -321,15 +321,14 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
      * Fetches stock data for an item and returns stock-related fields.
      * @param {string} uuid - The item UUID
      * @param {boolean} stockEnabled - Whether stock system is active
-     * @param {boolean} showStockQuantity - Whether to show exact quantities
-     * @returns {Promise<Object>} Stock fields to merge into item data
+     * @returns {Object} Stock fields to merge into item data
      */
-    async _getStockFields(uuid, stockEnabled, showStockQuantity) {
+    _getStockFields(uuid, stockEnabled) {
         if (!stockEnabled) {
-            return { stockQuantity: null, stockStatus: "available", stockUnlimited: false, stockEnabled: false, showStockQty: showStockQuantity };
+            return { stockQuantity: null, stockStatus: "available", stockUnlimited: false, stockEnabled: false };
         }
         const stockUnlimited = StockManager.isUnlimited(uuid);
-        const qty = await StockManager.getStock(uuid);
+        const qty = StockManager.getStock(uuid);
         let stockQuantity = null;
         let stockStatus = "available";
         if (qty !== null) {
@@ -337,7 +336,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             if (qty === 0) stockStatus = "out";
             else if (qty <= 5) stockStatus = "low";
         }
-        return { stockQuantity, stockStatus, stockUnlimited, stockEnabled: true, showStockQty: showStockQuantity };
+        return { stockQuantity, stockStatus, stockUnlimited, stockEnabled: true };
     }
 
     /**
@@ -471,7 +470,6 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         // Stock writes go via GM query, so only require that a party actor is configured —
         // not that the player holds write ownership on it. `partyActor` is already resolved above.
         const stockEnabled = game.settings.get(MODULE_ID, "stockEnabled") && !!partyActor;
-        const showStockQuantity = game.settings.get(MODULE_ID, "showStockQuantity");
 
         // Negotiation feature — requires Party Actor and the feature toggle to be on.
         const negotiationsEnabled = game.settings.get(MODULE_ID, "negotiationsEnabled") && !!partyActor;
@@ -560,7 +558,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                         ...sharedOpts, price, listPrice, tier,
                         compareCategory: isCustomTab ? getCompareCategory(doc) : cat.id
                     }),
-                    ...await this._getStockFields(doc.uuid, stockEnabled, showStockQuantity)
+                    ...this._getStockFields(doc.uuid, stockEnabled)
                 });
             }
             context.tabs[cat.id] = this._separateHiddenGroup(this._groupItems(rows, !isCustomTab || customTabTierGroup), isGM);
@@ -726,7 +724,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 if (tooltipTimeout) clearTimeout(tooltipTimeout);
 
                 tooltipTimeout = setTimeout(async () => {
-                    document.querySelectorAll(".daggerheart-store-tooltip").forEach(t => t.remove());
+                    document.querySelectorAll(`.${MODULE_ID}-tooltip`).forEach(t => t.remove());
 
                     // References become plain text: nobody can click a link in a tooltip that
                     // disappears when the mouse moves.
@@ -748,7 +746,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                     }
 
                     const tooltip = document.createElement("div");
-                    tooltip.className = "daggerheart-store-tooltip";
+                    tooltip.className = `${MODULE_ID}-tooltip`;
                     tooltip.innerHTML = foundry.utils.cleanHTML(resolvedText);
                     document.body.appendChild(tooltip);
 
@@ -764,7 +762,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
             nameEl.addEventListener("mouseleave", () => {
                 if (tooltipTimeout) { clearTimeout(tooltipTimeout); tooltipTimeout = null; }
-                document.querySelectorAll(".daggerheart-store-tooltip").forEach(t => t.remove());
+                document.querySelectorAll(`.${MODULE_ID}-tooltip`).forEach(t => t.remove());
             });
         });
     }
@@ -794,7 +792,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                     vendorRelationColor: trigger.dataset.vendorRelationColor ?? "#95a5a6"
                 };
 
-                const templatePath = "modules/daggerheart-store/templates/partials/vendor-tooltip.hbs";
+                const templatePath = `modules/${MODULE_ID}/templates/partials/vendor-tooltip.hbs`;
                 const tooltipHtml = await foundry.applications.handlebars.renderTemplate(templatePath, templateData);
 
                 const container = document.createElement("div");
@@ -846,7 +844,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                     const comparisonData = await buildComparisonData(itemUuid, category, actor);
                     if (!comparisonData) return;
 
-                    const templatePath = "modules/daggerheart-store/templates/item-comparison.hbs";
+                    const templatePath = `modules/${MODULE_ID}/templates/item-comparison.hbs`;
                     const tooltipHtml = await foundry.applications.handlebars.renderTemplate(templatePath, comparisonData);
 
                     const tooltipContainer = document.createElement("div");
@@ -1043,7 +1041,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         if (whisperTo) chatData.whisper = whisperTo;
         await foundry.documents.ChatMessage.create(chatData);
 
-        if (game.audio) foundry.audio.AudioHelper.play({ src: "modules/daggerheart-store/assets/audio/coins.mp3", volume: 0.8, loop: false }, false);
+        if (game.audio) foundry.audio.AudioHelper.play({ src: COINS_SOUND, volume: 0.8, loop: false }, false);
         this.render();
     }
 
@@ -1091,7 +1089,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         if (whisperTo) chatData.whisper = whisperTo;
         await foundry.documents.ChatMessage.create(chatData);
 
-        if (game.audio) foundry.audio.AudioHelper.play({ src: "modules/daggerheart-store/assets/audio/coins.mp3", volume: 0.8, loop: false }, false);
+        if (game.audio) foundry.audio.AudioHelper.play({ src: COINS_SOUND, volume: 0.8, loop: false }, false);
         this.render();
     }
 
@@ -1373,7 +1371,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         if (whisperTo) chatData.whisper = whisperTo;
         await foundry.documents.ChatMessage.create(chatData);
 
-        if (game.audio) foundry.audio.AudioHelper.play({ src: "modules/daggerheart-store/assets/audio/coins.mp3", volume: 0.8, loop: false }, false);
+        if (game.audio) foundry.audio.AudioHelper.play({ src: COINS_SOUND, volume: 0.8, loop: false }, false);
     }
 
     async _handleSplitPurchase(itemUuid, itemName, price, userActor, partyActor) {
@@ -1502,8 +1500,8 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
         if (game.audio) {
             const epicItems = game.settings.get(MODULE_ID, "epicItems") || {};
             const soundSrc = epicItems[itemName]
-                ? "modules/daggerheart-store/assets/audio/epic.mp3"
-                : "modules/daggerheart-store/assets/audio/coins.mp3";
+                ? `modules/${MODULE_ID}/assets/audio/epic.mp3`
+                : COINS_SOUND;
             foundry.audio.AudioHelper.play({ src: soundSrc, volume: 0.8, loop: false }, false);
         }
         this.render();

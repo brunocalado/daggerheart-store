@@ -13,7 +13,7 @@ import { StoreWelcome } from "./store-welcome.js";
 import { StockManager } from "./stock-manager.js";
 import { registerQueryHandlers } from "./socket.js";
 import { clearFinishedNegotiation } from "./negotiation.js";
-import { MODULE_ID, NEGOTIATION_FLAG_KEY } from "./store-constants.js";
+import { MODULE_ID, NEGOTIATION_FLAG_KEY, INSTRUCTIONS_UUID } from "./store-constants.js";
 import { GMNegotiationApp } from "./store-negotiation-gm.js";
 import { PlayerNegotiationApp } from "./store-negotiation-player.js";
 import { buildChatCard, formatPrice, getPartyActor } from "./store-utils.js";
@@ -252,14 +252,6 @@ Hooks.once("init", () => {
         default: false
     });
 
-    game.settings.register(MODULE_ID, "showStockQuantity", {
-        name: "Show Exact Stock Quantities",
-        scope: "world",
-        config: false,
-        type: Boolean,
-        default: true
-    });
-
     // --- IMPORT / EXPORT MENU ---
     game.settings.registerMenu(MODULE_ID, "importExport", {
         name: "Import / Export",
@@ -275,22 +267,22 @@ Hooks.once("init", () => {
 
     // --- PRELOAD TEMPLATE PARTIALS ---
     foundry.applications.handlebars.loadTemplates([
-        "modules/daggerheart-store/templates/partials/store-header.hbs",
-        "modules/daggerheart-store/templates/partials/store-search-bar.hbs",
-        "modules/daggerheart-store/templates/partials/store-item-row.hbs",
-        "modules/daggerheart-store/templates/partials/store-gm-controls.hbs",
-        "modules/daggerheart-store/templates/partials/store-player-controls.hbs",
-        "modules/daggerheart-store/templates/partials/store-sell-tab.hbs",
-        "modules/daggerheart-store/templates/partials/store-party-sell-tab.hbs",
-        "modules/daggerheart-store/templates/partials/config-general-tab.hbs",
-        "modules/daggerheart-store/templates/partials/config-categories-tab.hbs",
-        "modules/daggerheart-store/templates/partials/config-tiers-tab.hbs",
-        "modules/daggerheart-store/templates/partials/config-compendiums-tab.hbs",
-        "modules/daggerheart-store/templates/partials/config-stock-tab.hbs",
-        "modules/daggerheart-store/templates/partials/config-vendor-tab.hbs",
-        "modules/daggerheart-store/templates/partials/vendor-tooltip.hbs",
-        "modules/daggerheart-store/templates/player-negotiation.hbs",
-        "modules/daggerheart-store/templates/gm-negotiation.hbs",
+        `modules/${MODULE_ID}/templates/partials/store-header.hbs`,
+        `modules/${MODULE_ID}/templates/partials/store-search-bar.hbs`,
+        `modules/${MODULE_ID}/templates/partials/store-item-row.hbs`,
+        `modules/${MODULE_ID}/templates/partials/store-gm-controls.hbs`,
+        `modules/${MODULE_ID}/templates/partials/store-player-controls.hbs`,
+        `modules/${MODULE_ID}/templates/partials/store-sell-tab.hbs`,
+        `modules/${MODULE_ID}/templates/partials/store-party-sell-tab.hbs`,
+        `modules/${MODULE_ID}/templates/partials/config-general-tab.hbs`,
+        `modules/${MODULE_ID}/templates/partials/config-categories-tab.hbs`,
+        `modules/${MODULE_ID}/templates/partials/config-tiers-tab.hbs`,
+        `modules/${MODULE_ID}/templates/partials/config-compendiums-tab.hbs`,
+        `modules/${MODULE_ID}/templates/partials/config-stock-tab.hbs`,
+        `modules/${MODULE_ID}/templates/partials/config-vendor-tab.hbs`,
+        `modules/${MODULE_ID}/templates/partials/vendor-tooltip.hbs`,
+        `modules/${MODULE_ID}/templates/player-negotiation.hbs`,
+        `modules/${MODULE_ID}/templates/gm-negotiation.hbs`,
     ]);
 
     // --- HANDLEBARS HELPERS FOR COMPARISON ---
@@ -352,8 +344,7 @@ Hooks.once("ready", async () => {
             
             // LINKED ACTOR CHECK
             if (!game.user.isGM && !game.user.character) {
-                const journalUUID = "Compendium.daggerheart-store.journals.JournalEntry.fIXCeXWeDbAu3uFg";
-                const link = `@UUID[${journalUUID}]{here}`;
+                const link = `@UUID[${INSTRUCTIONS_UUID}]{here}`;
                 
                 const messageContent = buildChatCard({
                     title: "Store Access Issue",

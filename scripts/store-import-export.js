@@ -51,7 +51,7 @@ function getFreeProfileName(name, profiles) {
  */
 export class StoreImportExport extends HandlebarsApplicationMixin(ApplicationV2) {
     static DEFAULT_OPTIONS = {
-        id: "daggerheart-store-import-export",
+        id: `${MODULE_ID}-import-export`,
         tag: "form",
         window: {
             title: "Import / Export",
@@ -59,7 +59,7 @@ export class StoreImportExport extends HandlebarsApplicationMixin(ApplicationV2)
             resizable: false
         },
         position: { width: 520, height: "auto" },
-        classes: ["daggerheart-store-import-export"],
+        classes: [`${MODULE_ID}-import-export`],
         actions: {
             exportData: StoreImportExport.prototype._onExport,
             importData: StoreImportExport.prototype._onImport
@@ -68,7 +68,7 @@ export class StoreImportExport extends HandlebarsApplicationMixin(ApplicationV2)
 
     static PARTS = {
         main: {
-            template: "modules/daggerheart-store/templates/store-import-export.hbs"
+            template: `modules/${MODULE_ID}/templates/store-import-export.hbs`
         }
     };
 
@@ -96,7 +96,7 @@ export class StoreImportExport extends HandlebarsApplicationMixin(ApplicationV2)
         };
 
         const json = JSON.stringify(exportData, null, 2);
-        const filename = `daggerheart-store-export-${new Date().toISOString().slice(0, 10)}.json`;
+        const filename = `${MODULE_ID}-export-${new Date().toISOString().slice(0, 10)}.json`;
         foundry.utils.saveDataToFile(json, "application/json", filename);
 
         ui.notifications.info("Store configuration exported successfully.");

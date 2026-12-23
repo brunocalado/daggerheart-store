@@ -147,7 +147,7 @@ export function getSystemCurrency() {
 /**
  * Builds the display text for an amount of currency. Every price and balance the store shows
  * goes through here, so other modules can restyle money by listening to
- * `daggerheart-store.formatPrice` and replacing `data.text`.
+ * `<module id>.formatPrice` and replacing `data.text`.
  *
  * Design notes:
  * - A hook, not a `registerPriceFormatter(fn)` on `Store`: a registry would make the store own
@@ -177,7 +177,7 @@ export function formatPrice(amount, { label = true } = {}) {
  * @param {Actor} actor - The actor to calculate wealth for
  * @returns {number} Total wealth in coins
  */
-export function calculateTotalWealth(actor) {
+function calculateTotalWealth(actor) {
     const gold = actor.system.gold || {};
     return (gold.chests || 0) * 1000 + (gold.bags || 0) * 100 + (gold.handfuls || 0) * 10 + (gold.coins || 0);
 }
@@ -191,7 +191,7 @@ const DENOMINATIONS = { chests: 1000, bags: 100, handfuls: 10 };
  * @param {number} totalCoins
  * @returns {{chests: number, bags: number, handfuls: number, coins: number}}
  */
-export function optimizeCurrency(totalCoins) {
+function optimizeCurrency(totalCoins) {
     const { currency } = game.settings.get(CONFIG.DH.id, CONFIG.DH.SETTINGS.gameSettings.Homebrew);
     const gold = {};
     let coins = totalCoins;

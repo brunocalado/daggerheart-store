@@ -14,6 +14,11 @@
 
 export const MODULE_ID = "daggerheart-store";
 
+export const COINS_SOUND = `modules/${MODULE_ID}/assets/audio/coins.mp3`;
+
+/** The journal with the module's instructions; its pages are `JournalEntryPage` ids below it. */
+export const INSTRUCTIONS_UUID = `Compendium.${MODULE_ID}.journals.JournalEntry.fIXCeXWeDbAu3uFg`;
+
 /**
  * Sell tab definition — prepended to the category list for non-GM players.
  * Uses an icon-only display to preserve the existing tab layout width.
@@ -108,7 +113,7 @@ export const PROFILE_SETTINGS = [
     "hiddenItems", "blockedSaleItems", "blockedPurchaseItems", "lockedItems",
     "epicItems", "epicIcon", "epicColor", "epicLabel", "epicEffect",
     "partyActorId", "customTabName", "customTabCompendiums", "customTabTierGroup",
-    "useDefaultCompendiums", "sellRatio", "stockEnabled", "showStockQuantity", "randomizerSettings",
+    "useDefaultCompendiums", "sellRatio", "stockEnabled", "randomizerSettings",
     "vendorName", "vendorDescription", "vendorImage", "vendorRelationships", "vendorRelationLevels",
     "vendorPresenceEnabled", "vendorPresenceModifier",
     "negotiationsEnabled"
@@ -129,7 +134,7 @@ export const VENDOR_RELATION_LEVELS = [
     { level:  2, label: "Allied",      direction: "down", emoji: "\u{1F91D}", color: "#2980b9" }
 ];
 
-/** Flag keys for per-item store metadata stored in flags.daggerheart-store.* */
+/** Flag keys for per-item store metadata stored under the module's flags */
 export const STORE_FLAGS = {
     price:  "price",
     tier:   "tier",
