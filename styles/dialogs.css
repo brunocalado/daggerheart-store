@@ -167,12 +167,6 @@
         }
     }
 
-    & .store-dialog-notes {
-        font-size: 0.9em;
-        color: var(--dhs-text-muted);
-        margin-top: 5px;
-    }
-
     & .save-profile-select-row {
         display: flex;
         align-items: center;

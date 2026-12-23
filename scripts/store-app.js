@@ -19,7 +19,7 @@ import {
     getOriginalName, getSystemCurrency, formatPrice, getActorWealth, deductGold, addGold,
     getChatWhisperRecipients, buildChatCard,
     getEpicTextColor, getEpicBgColor,
-    showStoreDialog, getUnidentifiedDisplayData, getPartyActor
+    showStoreDialog, readDialogForm, CANCEL_BUTTON, getUnidentifiedDisplayData, getPartyActor
 } from "./store-utils.js";
 import { queryDepositToParty, queryWithdrawFromParty, queryStartNegotiation, queryActOnNegotiation } from "./socket.js";
 import { buyItem, sellItem, describeFailure } from "./transactions.js";
@@ -1625,7 +1625,7 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 <div class="negotiate-offer-header">
                     <span class="negotiate-offer-action ${isBuy ? "is-buy" : "is-sell"}">${isBuy ? "Buying" : "Selling"}</span>
                     <div class="negotiate-offer-item">
-                        <img src="${itemImg}" class="negotiate-offer-icon" data-uuid="${itemUuid}"
+                        <img src="${itemImg}" class="negotiate-offer-icon"
                              title="Click to view item" width="40" height="40">
                         <span class="negotiate-offer-name">${itemName}</span>
                     </div>
@@ -1641,49 +1641,29 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             </div>
         `;
 
-        const result = await new Promise((resolve) => {
-            const negotiateDialog = new DialogV2({
-                window:   { title: "Negotiate Price", icon: "fas fa-handshake", resizable: false },
-                content,
-                classes:  ["dhs-dialog", "negotiate-offer-dialog"],
-                position: { width: 360 },
-                // Not modal: modal dialogs render in a top layer Foundry keeps above every
-                // other window, so the item sheet opened from the icon below would always be
-                // stuck behind it regardless of z-index.
-                modal:    false,
-                buttons: [
-                    {
-                        action:   "confirm",
-                        label:    "Send Offer",
-                        icon:     "fas fa-paper-plane",
-                        callback: (ev, button) => resolve({ confirmed: true, value: button.form.elements["playerOffer"]?.value })
-                    },
-                    {
-                        action:   "cancel",
-                        label:    "Cancel",
-                        icon:     "fas fa-times",
-                        callback: () => resolve({ confirmed: false })
-                    }
-                ],
-                close: () => resolve({ confirmed: false })
-            });
-
-            Hooks.once("renderDialogV2", (app, element) => {
-                if (app !== negotiateDialog) return;
-                const icon = element.querySelector(".negotiate-offer-icon");
-                icon?.addEventListener("click", async (e) => {
-                    const uuid = e.currentTarget.dataset.uuid;
-                    if (!uuid) return;
-                    const doc = await fromUuid(uuid);
-                    if (doc?.sheet) doc.sheet.render(true);
+        const answer = await DialogV2.wait({
+            window: { title: "Negotiate Price", icon: "fas fa-handshake" },
+            content,
+            classes: ["dhs-dialog", "negotiate-offer-dialog"],
+            position: { width: 360 },
+            // Not modal: modal dialogs render in a top layer Foundry keeps above every
+            // other window, so the item sheet opened from the icon below would always be
+            // stuck behind it regardless of z-index.
+            modal: false,
+            render: (ev, dialog) => {
+                dialog.element.querySelector(".negotiate-offer-icon").addEventListener("click", async () => {
+                    const doc = await fromUuid(itemUuid);
+                    doc?.sheet?.render(true);
                 });
-            });
-
-            negotiateDialog.render(true);
+            },
+            buttons: [
+                { action: "confirm", label: "Send Offer", icon: "fas fa-paper-plane", callback: readDialogForm },
+                CANCEL_BUTTON
+            ]
         });
 
-        if (!result?.confirmed) return;
-        const playerOffer = parseInt(result.value ?? "");
+        if (!answer) return;
+        const playerOffer = parseInt(answer.playerOffer);
         if (isNaN(playerOffer) || playerOffer <= 0) return ui.notifications.warn("Invalid offer amount.");
 
         // Route the write through the GM via query.
@@ -1773,69 +1753,51 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             </div>
         `;
 
-        const storeApp = this;
-
-        const dialog = new DialogV2({
-            window: { title: "Transfer Funds", icon: "fas fa-exchange-alt", resizable: false },
+        const answer = await DialogV2.wait({
+            window: { title: "Transfer Funds", icon: "fas fa-exchange-alt" },
             content,
             classes: ["dhs-dialog"],
             modal: true,
+            render: (ev, dialog) => {
+                const buttons = dialog.element.querySelectorAll(".direction-btn");
+                for (const button of buttons) button.addEventListener("click", () => {
+                    for (const other of buttons) other.classList.toggle("selected", other === button);
+                    dialog.element.querySelector('input[name="direction"]').value = button.dataset.direction;
+                });
+            },
             buttons: [
-                {
-                    action: "confirm",
-                    label: "Transfer",
-                    icon: "fas fa-check",
-                    callback: async (event, button, dialog) => {
-                        const direction = button.form.elements.direction.value;
-                        const amount = parseInt(button.form.elements.amount.value) || 0;
-                        if (amount <= 0) return ui.notifications.warn("Invalid amount.");
-
-                        if (direction === "deposit") {
-                            if (amount > userWealth) return ui.notifications.warn("Insufficient funds.");
-                            // Deduct from own actor first (player has Owner on their own actor)
-                            await deductGold(userActor, amount);
-                            // Deposit to Party Actor via GM query
-                            const depositResult = await queryDepositToParty(amount);
-                            if (!depositResult.ok) {
-                                // Rollback: refund the player
-                                await addGold(userActor, amount);
-                                return ui.notifications.error("Failed to deposit funds. Your gold has been refunded.");
-                            }
-                            storeApp._createTransferChatMessage(userActor, partyActor, amount, "deposit");
-                        } else {
-                            // Balance check happens server-side in the GM handler against live data
-                            const withdrawResult = await queryWithdrawFromParty(amount);
-                            if (!withdrawResult.ok) {
-                                if (withdrawResult.reason === "insufficient_funds") return ui.notifications.warn("Insufficient party funds.");
-                                return ui.notifications.error("Failed to withdraw funds. Please try again.");
-                            }
-                            await addGold(userActor, amount);
-                            storeApp._createTransferChatMessage(userActor, partyActor, amount, "withdraw");
-                        }
-                        storeApp.render();
-                    }
-                },
-                { action: "cancel", label: "Cancel", icon: "fas fa-times" }
+                { action: "confirm", label: "Transfer", icon: "fas fa-check", callback: readDialogForm },
+                CANCEL_BUTTON
             ]
         });
+        if (!answer) return;
 
-        Hooks.once("renderDialogV2", (app, element) => {
-            if (app !== dialog) return;
-            const container = element.querySelector(".transfer-direction-container");
-            if (!container) return;
-            const buttons = container.querySelectorAll(".direction-btn");
-            const hiddenInput = element.querySelector('input[name="direction"]');
-            buttons.forEach(btn => {
-                btn.addEventListener("click", (e) => {
-                    e.preventDefault(); e.stopPropagation();
-                    buttons.forEach(b => b.classList.remove("selected"));
-                    btn.classList.add("selected");
-                    if (hiddenInput) hiddenInput.value = btn.dataset.direction;
-                });
-            });
-        });
+        const { direction } = answer;
+        const amount = parseInt(answer.amount) || 0;
+        if (amount <= 0) return ui.notifications.warn("Invalid amount.");
 
-        dialog.render(true);
+        if (direction === "deposit") {
+            if (amount > getActorWealth(userActor)) return ui.notifications.warn("Insufficient funds.");
+            // Deduct from own actor first (player has Owner on their own actor)
+            await deductGold(userActor, amount);
+            // Deposit to Party Actor via GM query
+            const depositResult = await queryDepositToParty(amount);
+            if (!depositResult.ok) {
+                // Rollback: refund the player
+                await addGold(userActor, amount);
+                return ui.notifications.error("Failed to deposit funds. Your gold has been refunded.");
+            }
+        } else {
+            // Balance check happens server-side in the GM handler against live data
+            const withdrawResult = await queryWithdrawFromParty(amount);
+            if (!withdrawResult.ok) {
+                if (withdrawResult.reason === "insufficient_funds") return ui.notifications.warn("Insufficient party funds.");
+                return ui.notifications.error("Failed to withdraw funds. Please try again.");
+            }
+            await addGold(userActor, amount);
+        }
+        this._createTransferChatMessage(userActor, partyActor, amount, direction);
+        this.render();
     }
 
     async _createTransferChatMessage(userActor, partyActor, amount, type) {
@@ -1907,50 +1869,44 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             </div>
         `;
 
-        const dialog = new DialogV2({
-            window: { title: "Split Payment", icon: "fas fa-coins", resizable: false },
+        const answer = await DialogV2.wait({
+            window: { title: "Split Payment", icon: "fas fa-coins" },
             content,
             classes: ["dhs-dialog", "split-payment-dialog"],
             modal: true,
+            render: (ev, dialog) => {
+                const userIn = dialog.element.querySelector("#user-share");
+                const partyIn = dialog.element.querySelector("#party-share");
+                userIn.addEventListener("input", () => {
+                    let val = parseInt(userIn.value) || 0;
+                    if (val > userGold) val = userGold;
+                    partyIn.value = Math.max(0, price - val);
+                });
+                partyIn.addEventListener("input", () => {
+                    let val = parseInt(partyIn.value) || 0;
+                    if (val > partyGold) val = partyGold;
+                    userIn.value = Math.max(0, price - val);
+                });
+            },
             buttons: [
-                {
-                    action: "confirm", label: "Purchase", icon: "fas fa-check",
-                    callback: async (event, button, dialog) => {
-                        const userPay = parseInt(button.form.elements["user-share"].value) || 0;
-                        const partyPay = parseInt(button.form.elements["party-share"].value) || 0;
-                        if (userPay < 0 || partyPay < 0 || userPay + partyPay !== price) { ui.notifications.error(`The two payments must add up to ${price}, and neither can be negative. Purchase cancelled.`); return; }
-                        if (userPay > userGold || partyPay > partyGold) { ui.notifications.error("Cannot pay more than available funds. Purchase cancelled."); return; }
-                        await this._executePurchase({
-                            itemUuid, itemName, price,
-                            recipient: userActor,
-                            payers: [
-                                { actor: userActor, amount: userPay },
-                                { actor: partyActor, amount: partyPay }
-                            ]
-                        });
-                    }
-                },
-                { action: "cancel", label: "Cancel", icon: "fas fa-times" }
+                { action: "confirm", label: "Purchase", icon: "fas fa-check", callback: readDialogForm },
+                CANCEL_BUTTON
             ]
         });
+        if (!answer) return;
 
-        // DialogV2 honors a `render` option only through DialogV2.wait(); a dialog built with
-        // `new` ignores it, so listen for the dialog's own render event, as wait() does.
-        dialog.addEventListener("render", () => {
-            const userIn = dialog.element.querySelector("#user-share");
-            const partyIn = dialog.element.querySelector("#party-share");
-            userIn.addEventListener("input", () => {
-                let val = parseInt(userIn.value) || 0;
-                if (val > userGold) val = userGold;
-                partyIn.value = Math.max(0, price - val);
-            });
-            partyIn.addEventListener("input", () => {
-                let val = parseInt(partyIn.value) || 0;
-                if (val > partyGold) val = partyGold;
-                userIn.value = Math.max(0, price - val);
-            });
-        }, { once: true });
-        dialog.render(true);
+        const userPay = parseInt(answer["user-share"]) || 0;
+        const partyPay = parseInt(answer["party-share"]) || 0;
+        if (userPay < 0 || partyPay < 0 || userPay + partyPay !== price) return ui.notifications.error(`The two payments must add up to ${price}, and neither can be negative. Purchase cancelled.`);
+        if (userPay > userGold || partyPay > partyGold) return ui.notifications.error("Cannot pay more than available funds. Purchase cancelled.");
+        await this._executePurchase({
+            itemUuid, itemName, price,
+            recipient: userActor,
+            payers: [
+                { actor: userActor, amount: userPay },
+                { actor: partyActor, amount: partyPay }
+            ]
+        });
     }
 
     async _executePurchase({ itemUuid, itemName, price, recipient, payers }) {
@@ -2019,11 +1975,9 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
             headerText: "Share Store", headerColor: "#D4AF37",
             message: "Select which player should receive the store window.",
             customContent: selectHtml,
-            buttons: { confirm: "Show", confirmIcon: "fas fa-share" }
+            confirm: { label: "Show", icon: "fas fa-share" }
         });
-        if (result.confirmed && result.formData?.targetPlayer) {
-            await globalThis.Store.Show({ username: result.formData.targetPlayer });
-        }
+        if (result) await globalThis.Store.Show({ username: result.targetPlayer });
     }
 
     async _onSavePreset(event, target) {
@@ -2054,49 +2008,37 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
                 <span>The selected profile will be overwritten with the current store settings.</span>
             </div>`;
 
-        const result = await new Promise((resolve) => {
-            const dialog = new DialogV2({
-                window: { title: "Save Store Profile", icon: "fas fa-save" },
-                content: contentHtml, classes: ["dhs-dialog"], modal: true,
-                buttons: [
-                    { action: "confirm", label: isNewDefault ? "Create New" : "Overwrite Profile", icon: "fas fa-save",
-                        callback: (event, button, dialog) => {
-                            const result = { confirmed: true, formData: {} };
-                            const formData = new FormData(button.form);
-                            for (const [key, value] of formData.entries()) result.formData[key] = value;
-                            resolve(result);
-                        }
-                    },
-                    { action: "cancel", label: "Cancel", icon: "fas fa-times", callback: () => resolve({ confirmed: false }) }
-                ],
-                close: () => resolve({ confirmed: false })
-            });
-
-            Hooks.once("renderDialogV2", (app, element) => {
-                if (app !== dialog) return;
-                const select = element.querySelector(".save-profile-select");
-                const nameInput = element.querySelector(".save-profile-name-input");
-                const nameLabel = element.querySelector(".save-profile-name-label");
-                const warning = element.querySelector(".save-profile-overwrite-warning");
-                const confirmBtn = element.querySelector('button[data-action="confirm"]');
+        const answer = await DialogV2.wait({
+            window: { title: "Save Store Profile", icon: "fas fa-save" },
+            content: contentHtml,
+            classes: ["dhs-dialog"],
+            modal: true,
+            render: (ev, dialog) => {
+                const select = dialog.element.querySelector(".save-profile-select");
+                const nameInput = dialog.element.querySelector(".save-profile-name-input");
+                const nameLabel = dialog.element.querySelector(".save-profile-name-label");
+                const warning = dialog.element.querySelector(".save-profile-overwrite-warning");
+                const confirmLabel = dialog.element.querySelector('button[data-action="confirm"] span');
 
                 select.addEventListener("change", () => {
                     const isNew = select.value === "__new__";
                     nameLabel.textContent = isNew ? "Choose the New Profile Name:" : "Update the Name of the Current Profile:";
                     warning.style.display = isNew ? "none" : "flex";
-                    if (confirmBtn) { const labelEl = confirmBtn.querySelector("label") || confirmBtn; labelEl.textContent = isNew ? "Create New" : "Overwrite Profile"; }
+                    confirmLabel.textContent = isNew ? "Create New" : "Overwrite Profile";
                     if (isNew) { nameInput.value = ""; nameInput.placeholder = "Enter profile name"; }
                     else { nameInput.value = select.value; nameInput.placeholder = "Rename or keep current name"; }
                 });
-            });
-
-            dialog.render(true);
+            },
+            buttons: [
+                { action: "confirm", label: isNewDefault ? "Create New" : "Overwrite Profile", icon: "fas fa-save", callback: readDialogForm },
+                CANCEL_BUTTON
+            ]
         });
 
-        if (!result.confirmed) return;
+        if (!answer) return;
 
-        const selectedProfile = result.formData?.profileSelect;
-        const inputName = result.formData?.profileName?.trim();
+        const selectedProfile = answer.profileSelect;
+        const inputName = answer.profileName?.trim();
         const isNew = selectedProfile === "__new__";
 
         let name;

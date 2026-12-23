@@ -308,7 +308,7 @@ export function getItemHeader(item) {
 // --- Dialog Helper ---
 
 /**
- * Shows a styled confirmation/input dialog used throughout the store UI.
+ * Asks for confirmation in the store's style, with a small form when `customContent` is given.
  * @param {Object} options - Dialog options
  * @param {string} options.title - Window title
  * @param {string} [options.icon] - Window icon class
@@ -316,85 +316,39 @@ export function getItemHeader(item) {
  * @param {string} [options.headerColor="#D4AF37"] - Color for the header
  * @param {string} options.message - Main message (supports HTML)
  * @param {string} [options.description] - Secondary description text
- * @param {Object} [options.input] - Optional input field configuration
- * @param {Object} [options.buttons] - Custom button configuration
- * @param {string} [options.customContent] - Additional HTML content
- * @param {Function} [options.onRender] - Render callback
- * @returns {Promise<boolean|Object>} Boolean for confirm, or object with input values
+ * @param {string} [options.customContent] - Form fields, as HTML
+ * @param {Object} [options.confirm] - Label and icon of the confirm button, with `customContent`
+ * @returns {Promise<boolean|Object|null>} True, or the form's values with `customContent`. False or
+ *   null when refused or closed.
  */
-export async function showStoreDialog(options) {
-    const {
-        title,
-        icon = "fas fa-check",
-        headerText,
-        headerColor = "#D4AF37",
-        message,
-        description,
-        input,
-        buttons = {},
-        customContent = null
-    } = options;
-
-    let contentHtml = `<div class="store-dialog-content">`;
-    if (headerText) contentHtml += `<h3 class="store-dialog-header" style="color: ${headerColor};">${headerText}</h3>`;
-    if (message) contentHtml += `<p class="store-dialog-message">${message}</p>`;
-    if (description) contentHtml += `<p class="store-dialog-description">${description}</p>`;
-    contentHtml += `</div>`;
-
-    if (input) {
-        contentHtml += `
-            <div class="store-dialog-input-group">
-                <label>${input.label || "Value:"}</label>
-                <input type="${input.type || "text"}" name="${input.name}" value="${input.defaultValue || ""}"
-                       placeholder="${input.placeholder || ""}">
-                ${input.notes ? `<p class="store-dialog-notes">${input.notes}</p>` : ""}
-            </div>
-        `;
-    }
-
-    if (customContent) contentHtml += customContent;
-
-    if (input || customContent) {
-        return new Promise((resolve) => {
-            new DialogV2({
-                window: { title, icon },
-                content: contentHtml,
-                classes: ["dhs-dialog"],
-                modal: true,
-                buttons: [
-                    {
-                        action: "confirm",
-                        label: buttons.confirm || "Confirm",
-                        icon: buttons.confirmIcon || "fas fa-check",
-                        callback: (event, button, dialog) => {
-                            const result = { confirmed: true };
-                            if (input) result.value = button.form.elements[input.name]?.value;
-                            if (customContent && button.form) {
-                                result.formData = {};
-                                const formData = new FormData(button.form);
-                                for (const [key, value] of formData.entries()) result.formData[key] = value;
-                            }
-                            resolve(result);
-                        }
-                    },
-                    {
-                        action: "cancel",
-                        label: buttons.cancel || "Cancel",
-                        icon: "fas fa-times",
-                        callback: () => resolve({ confirmed: false, value: null })
-                    }
-                ],
-                close: () => resolve({ confirmed: false, value: null }),
-                render: options.onRender || null
-            }).render(true);
-        });
-    }
+export async function showStoreDialog({
+    title, icon = "fas fa-check", headerText, headerColor = "#D4AF37", message, description,
+    customContent, confirm
+}) {
+    const content = `
+        <div class="store-dialog-content">
+            <h3 class="store-dialog-header" style="color: ${headerColor};">${headerText}</h3>
+            <p class="store-dialog-message">${message}</p>
+            ${description ? `<p class="store-dialog-description">${description}</p>` : ""}
+        </div>
+        ${customContent ?? ""}`;
 
     return DialogV2.confirm({
         window: { title, icon },
-        content: contentHtml,
+        content,
         classes: ["dhs-dialog"],
-        rejectClose: false,
-        modal: true
+        modal: true,
+        yes: customContent ? { ...confirm, callback: readDialogForm } : {},
+        no: customContent ? { label: "Cancel", default: false } : {}
     });
 }
+
+/** Button callback for DialogV2: answers with the values of the dialog's form. */
+export const readDialogForm = (event, button) =>
+    new foundry.applications.ux.FormDataExtended(button.form).object;
+
+/**
+ * Cancel button for DialogV2.wait. It answers false because a callback that returns null or
+ * undefined makes the dialog answer with the button's action, which reads as a yes.
+ */
+export const CANCEL_BUTTON = { action: "cancel", label: "Cancel", icon: "fas fa-times", type: "button", callback: () => false };

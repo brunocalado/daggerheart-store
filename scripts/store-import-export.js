@@ -9,6 +9,7 @@
 import {
     MODULE_ID, EXPORTABLE_SETTINGS, OBJECT_SETTINGS, ARRAY_SETTINGS
 } from "./store-constants.js";
+import { readDialogForm, CANCEL_BUTTON } from "./store-utils.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
@@ -102,63 +103,38 @@ export class StoreImportExport extends HandlebarsApplicationMixin(ApplicationV2)
                 </div>`;
         }
 
-        const choice = await new Promise(resolve => {
-            new DialogV2({
-                window: { title: "Import Options", icon: "fas fa-file-import" },
-                content: `
-                    <div class="store-dialog-content">
-                        <h3 class="store-dialog-header" style="color: #D4AF37;">Import Store Data</h3>
-                        <p class="store-dialog-message">File loaded successfully. Choose how to import:</p>
-                        <p class="store-dialog-description">
-                            <b>Overwrite</b> — Replace all current settings with imported data.<br>
-                            <b>Merge</b> — Add imported data on top of current settings.<br>
-                            ${hasProfiles ? "<b>Import Profile</b> — Add a single profile from the file." : ""}
-                        </p>
-                        ${hasProfiles ? profileSelectHtml : ""}
-                    </div>`,
-                classes: ["dhs-dialog"],
-                modal: true,
-                buttons: [
-                    {
-                        action: "overwrite",
-                        label: "Import All (Overwrite)",
-                        icon: "fas fa-file-import",
-                        callback: () => resolve("overwrite")
-                    },
-                    {
-                        action: "merge",
-                        label: "Import All (Merge)",
-                        icon: "fas fa-plus-circle",
-                        callback: () => resolve("merge")
-                    },
-                    ...(hasProfiles ? [{
-                        action: "profile",
-                        label: "Import Profile",
-                        icon: "fas fa-user-cog",
-                        callback: (event, button, dialog) => {
-                            const select = button.form?.querySelector("[name='selectedProfile']");
-                            resolve({ mode: "profile", name: select?.value || profileNames[0] });
-                        }
-                    }] : []),
-                    {
-                        action: "cancel",
-                        label: "Cancel",
-                        icon: "fas fa-times",
-                        callback: () => resolve(null)
-                    }
-                ],
-                close: () => resolve(null)
-            }).render(true);
+        const choice = await DialogV2.wait({
+            window: { title: "Import Options", icon: "fas fa-file-import" },
+            content: `
+                <div class="store-dialog-content">
+                    <h3 class="store-dialog-header" style="color: #D4AF37;">Import Store Data</h3>
+                    <p class="store-dialog-message">File loaded successfully. Choose how to import:</p>
+                    <p class="store-dialog-description">
+                        <b>Overwrite</b> — Replace all current settings with imported data.<br>
+                        <b>Merge</b> — Add imported data on top of current settings.<br>
+                        ${hasProfiles ? "<b>Import Profile</b> — Add a single profile from the file." : ""}
+                    </p>
+                    ${hasProfiles ? profileSelectHtml : ""}
+                </div>`,
+            classes: ["dhs-dialog"],
+            modal: true,
+            buttons: [
+                { action: "overwrite", label: "Import All (Overwrite)", icon: "fas fa-file-import" },
+                { action: "merge", label: "Import All (Merge)", icon: "fas fa-plus-circle" },
+                ...(hasProfiles ? [{
+                    action: "profile", label: "Import Profile", icon: "fas fa-user-cog",
+                    callback: readDialogForm
+                }] : []),
+                CANCEL_BUTTON
+            ]
         });
-
-        if (!choice) return;
 
         if (choice === "overwrite") {
             await this._importOverwrite(data);
         } else if (choice === "merge") {
             await this._importMerge(data);
-        } else if (choice?.mode === "profile") {
-            await this._importProfile(data, choice.name);
+        } else if (choice) {
+            await this._importProfile(data, choice.selectedProfile);
         }
     }
 
