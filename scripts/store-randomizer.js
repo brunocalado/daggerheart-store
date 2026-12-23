@@ -6,12 +6,24 @@
  * it under the terms of the GNU General Public License version 3.
  */
 
-import { PRICE_DATA, PACK_MAPPING } from "./price-data.js";
 import { StockManager } from "./stock-manager.js";
-import { MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE, CUSTOM_TAB } from "./store-constants.js";
-import { getPartyActor, getValidItemTypes, getItemTier, extractPriceFromDescription, getOriginalName, showStoreDialog } from "./store-utils.js";
+import { getCategoryItems } from "./item-catalog.js";
+import { MODULE_ID, STANDARD_CATEGORIES, CUSTOM_TAB } from "./store-constants.js";
+import { getPartyActor, parseWhole, showStoreDialog } from "./store-utils.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+
+/** The numbers of a category's row, as they are saved, and the input that holds each one. */
+const ROW_FIELDS = {
+    minItems: "rand-min-items",
+    maxItems: "rand-max-items",
+    qtyMin: "rand-qty-min",
+    qtyMax: "rand-qty-max",
+    salesMin: "rand-sales-min",
+    salesMax: "rand-sales-max",
+    varMin: "rand-var-min",
+    varMax: "rand-var-max"
+};
 
 /**
  * Store Randomizer Application (Application V2)
@@ -56,34 +68,35 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     /**
+     * @param {string} categoryKey
+     * @returns {HTMLElement}
+     */
+    _getRow(categoryKey) {
+        return this.element.querySelector(`.category-randomizer-row[data-category="${categoryKey}"]`);
+    }
+
+    /**
+     * @param {HTMLElement} row
+     * @returns {Object<string, number>} The row's numbers, by the names in ROW_FIELDS
+     */
+    _readRow(row) {
+        return Object.fromEntries(Object.entries(ROW_FIELDS)
+            .map(([field, input]) => [field, parseWhole(row.querySelector(`.${input}`).value)]));
+    }
+
+    /**
      * Gathers all randomizer input values and persists them to the setting
      */
     _saveRandomizerSettings() {
-        const rows = this.element.querySelectorAll(".category-randomizer-row");
-        const settings = {};
-        for (const row of rows) {
-            const key = row.dataset.category;
-            settings[key] = {
-                minItems: parseInt(row.querySelector(".rand-min-items").value) || 0,
-                maxItems: parseInt(row.querySelector(".rand-max-items").value) || 0,
-                qtyMin: parseInt(row.querySelector(".rand-qty-min").value) || 0,
-                qtyMax: parseInt(row.querySelector(".rand-qty-max").value) || 0,
-                salesMin: parseInt(row.querySelector(".rand-sales-min").value) || 0,
-                salesMax: parseInt(row.querySelector(".rand-sales-max").value) || 0,
-                varMin: parseInt(row.querySelector(".rand-var-min").value) || 0,
-                varMax: parseInt(row.querySelector(".rand-var-max").value) || 0
-            };
-        }
+        const rows = [...this.element.querySelectorAll(".category-randomizer-row")];
+        const settings = Object.fromEntries(rows.map(row => [row.dataset.category, this._readRow(row)]));
         game.settings.set(MODULE_ID, "randomizerSettings", settings);
     }
 
     async _prepareContext(options) {
-        const allowedTiers = game.settings.get(MODULE_ID, "allowedTiers");
         const hiddenCategories = game.settings.get(MODULE_ID, "hiddenCategories");
         const customTabCompendiums = game.settings.get(MODULE_ID, "customTabCompendiums") || [];
         const customTabName = game.settings.get(MODULE_ID, "customTabName");
-        const customCompendiums = game.settings.get(MODULE_ID, "customCompendiums") || [];
-        const useDefaultCompendiums = game.settings.get(MODULE_ID, "useDefaultCompendiums");
 
         let categories = foundry.utils.deepClone(STANDARD_CATEGORIES);
 
@@ -103,72 +116,8 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
         const stockKey = StockManager.getStockKey();
         const categoryDefaults = storeActor?.getFlag(MODULE_ID, `${stockKey}.categoryDefaults`) || StockManager._getDefaultCategorySettings();
 
-        // Count items for each category — all packs are fetched concurrently to avoid serial round-trips to IndexedDB
         await Promise.all(categories.map(async (cat) => {
-            let itemCount = 0;
-
-            if (cat.id === "custom-tab") {
-                await Promise.all(customTabCompendiums.map(async (packId) => {
-                    if (!packId || packId.trim() === "") return;
-                    const pack = game.packs.get(packId);
-                    if (!pack) return;
-                    const docs = await pack.getDocuments().catch(() => []);
-                    itemCount += docs.filter(d => getValidItemTypes().includes(d.type)).length;
-                }));
-            } else {
-                const catConfig = allowedTiers[cat.key] || {1:true, 2:true, 3:true, 4:true};
-                const priceList = PRICE_DATA[cat.key] || {};
-
-                const packPromises = [];
-
-                if (useDefaultCompendiums) {
-                    const defaultPackId = PACK_MAPPING[cat.key];
-                    if (defaultPackId) {
-                        const pack = game.packs.get(defaultPackId);
-                        if (pack) {
-                            packPromises.push(
-                                pack.getDocuments().catch(() => []).then(docs => {
-                                    for (const doc of docs) {
-                                        const originalName = getOriginalName(doc);
-                                        if (priceList.hasOwnProperty(originalName)) {
-                                            const tier = priceList[originalName].tier;
-                                            if (catConfig[tier]) itemCount++;
-                                        }
-                                    }
-                                })
-                            );
-                        }
-                    }
-                }
-
-                const customForCat = customCompendiums.filter(c => c.category === cat.key);
-                for (const custom of customForCat) {
-                    const pack = game.packs.get(custom.pack);
-                    if (pack) {
-                        packPromises.push(
-                            pack.getDocuments().catch(() => []).then(docs => {
-                                for (const doc of docs) {
-                                    const expectedType = CATEGORY_ITEM_TYPE[cat.key];
-                                    if (expectedType && doc.type !== expectedType) return;
-
-                                    if (doc.type === "weapon") {
-                                        const isSecondary = foundry.utils.getProperty(doc, "system.secondary") === true;
-                                        if (isSecondary && cat.key !== "Secondary Weapons") return;
-                                        if (!isSecondary && cat.key === "Secondary Weapons") return;
-                                    }
-
-                                    const tier = getItemTier(doc);
-                                    if (catConfig[tier]) itemCount++;
-                                }
-                            })
-                        );
-                    }
-                }
-
-                await Promise.all(packPromises);
-            }
-
-            cat.itemCount = itemCount;
+            cat.itemCount = (await this._getCategoryItems(cat.key)).length;
 
             const catDefaults = categoryDefaults[cat.key];
             if (catDefaults) {
@@ -198,121 +147,17 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     /**
-     * Gets all items for a given category key
+     * The items of a category that the GM sees in the store: hidden ones included, tiers turned off
+     * left out.
+     * @param {string} categoryKey
+     * @returns {Promise<{name: string, uuid: string, basePrice: number}[]>}
      */
     async _getCategoryItems(categoryKey) {
-        const allowedTiers = game.settings.get(MODULE_ID, "allowedTiers");
-        const customTabCompendiums = game.settings.get(MODULE_ID, "customTabCompendiums") || [];
-        const customCompendiums = game.settings.get(MODULE_ID, "customCompendiums") || [];
-        const priceMod = game.settings.get(MODULE_ID, "priceModifier") / 100;
-
-        const items = [];
-
-        if (categoryKey === CUSTOM_TAB) {
-            const seenNames = new Set();
-            for (const packId of customTabCompendiums) {
-                if (!packId || packId.trim() === "") continue;
-                const pack = game.packs.get(packId);
-                if (!pack) continue;
-
-                const docs = await pack.getDocuments();
-                for (const doc of docs) {
-                    if (!getValidItemTypes().includes(doc.type)) continue;
-                    if (seenNames.has(doc.name)) continue;
-                    seenNames.add(doc.name);
-
-                    let basePrice = extractPriceFromDescription(doc);
-
-                    items.push({
-                        name: doc.name,
-                        uuid: doc.uuid,
-                        basePrice: basePrice
-                    });
-                }
-            }
-        } else {
-            const catConfig = allowedTiers[categoryKey] || {1:true, 2:true, 3:true, 4:true};
-            const priceList = PRICE_DATA[categoryKey] || {};
-
-            const useDefaultCompendiums = game.settings.get(MODULE_ID, "useDefaultCompendiums");
-            if (useDefaultCompendiums) {
-                const defaultPackId = PACK_MAPPING[categoryKey];
-                if (defaultPackId) {
-                    const pack = game.packs.get(defaultPackId);
-                    if (pack) {
-                        const docs = await pack.getDocuments();
-                        for (const doc of docs) {
-                            const originalName = getOriginalName(doc);
-                            if (priceList.hasOwnProperty(originalName)) {
-                                const tier = priceList[originalName].tier;
-                                if (catConfig[tier]) {
-                                    const basePrice = Math.ceil(priceList[originalName].price * priceMod);
-                                    items.push({
-                                        name: doc.name,
-                                        uuid: doc.uuid,
-                                        basePrice: basePrice
-                                    });
-                                }
-                            } else {
-                                // Fallback for items not in PRICE_DATA (e.g. custom items in default packs)
-                                const tier = getItemTier(doc);
-                                if (catConfig[tier]) {
-                                    const extracted = extractPriceFromDescription(doc);
-                                    if (extracted > 0) {
-                                        items.push({
-                                            name: doc.name,
-                                            uuid: doc.uuid,
-                                            basePrice: Math.ceil(extracted * priceMod)
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            for (const custom of customCompendiums) {
-                if (custom.category === categoryKey) {
-                    const pack = game.packs.get(custom.pack);
-                    if (pack) {
-                        const docs = await pack.getDocuments();
-                        for (const doc of docs) {
-                            const expectedType = CATEGORY_ITEM_TYPE[categoryKey];
-                            if (expectedType && doc.type !== expectedType) continue;
-
-                            if (doc.type === "weapon") {
-                                const isSecondary = foundry.utils.getProperty(doc, "system.secondary") === true;
-                                if (isSecondary && categoryKey !== "Secondary Weapons") continue;
-                                if (!isSecondary && categoryKey === "Secondary Weapons") continue;
-                            }
-
-                            const originalName = getOriginalName(doc);
-                            const tier = getItemTier(doc);
-                            if (catConfig[tier]) {
-                                let basePrice = 0;
-                                if (priceList.hasOwnProperty(originalName)) {
-                                    basePrice = Math.ceil(priceList[originalName].price * priceMod);
-                                } else {
-                                    // Not in PRICE_DATA: use the price flag set with the Item Tagger
-                                    const extracted = extractPriceFromDescription(doc);
-                                    if (extracted > 0) {
-                                        basePrice = Math.ceil(extracted * priceMod);
-                                    }
-                                }
-                                items.push({
-                                    name: doc.name,
-                                    uuid: doc.uuid,
-                                    basePrice: basePrice
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        return items;
+        const visibleTiers = game.settings.get(MODULE_ID, "allowedTiers")[categoryKey] || { 1: true, 2: true, 3: true, 4: true };
+        const items = await getCategoryItems(categoryKey);
+        return items
+            .filter(({ tier }) => categoryKey === CUSTOM_TAB || visibleTiers[tier])
+            .map(({ doc, listPrice }) => ({ name: doc.name, uuid: doc.uuid, basePrice: listPrice }));
     }
 
     /**
@@ -320,8 +165,8 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
      */
     _onResetCategoryDefaults(event, target) {
         const categoryKey = target.dataset.category;
-        const itemCount = parseInt(target.dataset.itemCount) || 0;
-        const defaultQty = parseInt(target.dataset.defaultQty) || 10;
+        const itemCount = parseWhole(target.dataset.itemCount);
+        const defaultQty = parseWhole(target.dataset.defaultQty);
 
         let defaults = { minItems: 0, maxItems: itemCount, qtyMin: 1, qtyMax: defaultQty, salesMin: 0, salesMax: 0, varMin: 0, varMax: 0 };
 
@@ -334,26 +179,10 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
             }
         }
 
-        const row = this.element.querySelector(`.category-randomizer-row[data-category="${categoryKey}"]`);
-        if (!row) return;
-
-        const minInput = row.querySelector(".rand-min-items");
-        const maxInput = row.querySelector(".rand-max-items");
-        const qtyMinInput = row.querySelector(".rand-qty-min");
-        const qtyMaxInput = row.querySelector(".rand-qty-max");
-        const salesMinInput = row.querySelector(".rand-sales-min");
-        const salesMaxInput = row.querySelector(".rand-sales-max");
-        const varMinInput = row.querySelector(".rand-var-min");
-        const varMaxInput = row.querySelector(".rand-var-max");
-
-        if (minInput) minInput.value = defaults.minItems;
-        if (maxInput) maxInput.value = defaults.maxItems;
-        if (qtyMinInput) qtyMinInput.value = defaults.qtyMin;
-        if (qtyMaxInput) qtyMaxInput.value = defaults.qtyMax;
-        if (salesMinInput) salesMinInput.value = defaults.salesMin;
-        if (salesMaxInput) salesMaxInput.value = defaults.salesMax;
-        if (varMinInput) varMinInput.value = defaults.varMin;
-        if (varMaxInput) varMaxInput.value = defaults.varMax;
+        const row = this._getRow(categoryKey);
+        for (const [field, input] of Object.entries(ROW_FIELDS)) {
+            row.querySelector(`.${input}`).value = defaults[field];
+        }
 
         this._saveRandomizerSettings();
     }
@@ -362,17 +191,7 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
      * Sets Items Max to the total number of available items in the category
      */
     _onSetMaxToTotal(_event, target) {
-        const categoryKey = target.dataset.category;
-        const itemCount = parseInt(target.dataset.itemCount) || 0;
-
-        const row = this.element.querySelector(`.category-randomizer-row[data-category="${categoryKey}"]`);
-        if (!row) return;
-
-        const maxInput = row.querySelector(".rand-max-items");
-        if (maxInput) {
-            maxInput.value = itemCount;
-        }
-
+        this._getRow(target.dataset.category).querySelector(`.${ROW_FIELDS.maxItems}`).value = target.dataset.itemCount;
         this._saveRandomizerSettings();
     }
 
@@ -411,26 +230,13 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
      */
     async _onRandomizeCategory(event, target) {
         const categoryKey = target.dataset.category;
-        const row = this.element.querySelector(`.category-randomizer-row[data-category="${categoryKey}"]`);
-
-        if (!row) return;
-
-        const minItems = parseInt(row.querySelector(".rand-min-items").value) || 0;
-        const maxItems = parseInt(row.querySelector(".rand-max-items").value) || 0;
-        const qtyMin = parseInt(row.querySelector(".rand-qty-min").value) || 1;
-        const qtyMax = parseInt(row.querySelector(".rand-qty-max").value) || 0;
-        const salesMin = parseInt(row.querySelector(".rand-sales-min").value) || 0;
-        const salesMax = parseInt(row.querySelector(".rand-sales-max").value) || 0;
-        const varMin = parseInt(row.querySelector(".rand-var-min").value) || 0;
-        const varMax = parseInt(row.querySelector(".rand-var-max").value) || 0;
-
-        await this._randomizeCategory(categoryKey, minItems, maxItems, qtyMin, qtyMax, salesMin, salesMax, varMin, varMax);
+        await this._randomizeCategory(categoryKey, this._readRow(this._getRow(categoryKey)));
     }
 
     /**
      * Core randomization logic for a category
      */
-    async _randomizeCategory(categoryKey, minItems, maxItems, qtyMin, qtyMax, salesMin, salesMax, varMin, varMax) {
+    async _randomizeCategory(categoryKey, { minItems, maxItems, qtyMin, qtyMax, salesMin, salesMax, varMin, varMax }) {
         const allItems = await this._getCategoryItems(categoryKey);
 
         if (allItems.length === 0) return;
@@ -543,20 +349,8 @@ export class StoreRandomizer extends HandlebarsApplicationMixin(ApplicationV2) {
 
         if (!confirm) return;
 
-        const rows = this.element.querySelectorAll(".category-randomizer-row");
-
-        for (const row of rows) {
-            const categoryKey = row.dataset.category;
-            const minItems = parseInt(row.querySelector(".rand-min-items").value) || 0;
-            const maxItems = parseInt(row.querySelector(".rand-max-items").value) || 0;
-            const qtyMin = parseInt(row.querySelector(".rand-qty-min").value) || 1;
-            const qtyMax = parseInt(row.querySelector(".rand-qty-max").value) || 0;
-            const salesMin = parseInt(row.querySelector(".rand-sales-min").value) || 0;
-            const salesMax = parseInt(row.querySelector(".rand-sales-max").value) || 0;
-            const varMin = parseInt(row.querySelector(".rand-var-min").value) || 0;
-            const varMax = parseInt(row.querySelector(".rand-var-max").value) || 0;
-
-            await this._randomizeCategory(categoryKey, minItems, maxItems, qtyMin, qtyMax, salesMin, salesMax, varMin, varMax);
+        for (const row of this.element.querySelectorAll(".category-randomizer-row")) {
+            await this._randomizeCategory(row.dataset.category, this._readRow(row));
         }
     }
 

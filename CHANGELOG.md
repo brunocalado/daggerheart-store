@@ -28,6 +28,7 @@
 - [Fixed] Items priced with the Item Tagger in a category compendium now sell for a share of the price they are bought for. Before, the sell price ignored the Global Price Multiplier.
 - [Fixed] An item that is in the store at two prices now sells for a share of the lowest one.
 - [Fixed] "Apply Stock Defaults" now also covers translated compendiums (Babele) and custom compendium items that share a name with a system item.
+- [Fixed] The randomizer now counts every item of a compendium that mixes item types, and no longer includes items the store does not show.
 
 # 0.8.0
 
