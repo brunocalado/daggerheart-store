@@ -17,6 +17,15 @@ import { MODULE_ID, VALID_ITEM_TYPES, STORE_FLAGS } from "./store-constants.js";
 const { DialogV2 } = foundry.applications.api;
 
 /**
+ * Reads a whole number typed by the user. Only an empty or invalid field takes the fallback: 0 is a
+ * value like any other.
+ */
+export function parseWhole(value, fallback = 0) {
+    const number = Number.parseInt(value);
+    return Number.isNaN(number) ? fallback : number;
+}
+
+/**
  * The actor configured to hold the party's funds, the store's stock and the negotiation.
  * @returns {Actor|null}
  */

@@ -682,12 +682,12 @@ export class DaggerheartStore extends HandlebarsApplicationMixin(ApplicationV2) 
 
         // Load all needed settings once
         const priceMod = game.settings.get(MODULE_ID, "priceModifier") / 100;
-        const sellRatio = game.settings.get(MODULE_ID, "sellRatio") || 0.5;
+        const sellRatio = game.settings.get(MODULE_ID, "sellRatio");
         const allowedTiers = game.settings.get(MODULE_ID, "allowedTiers");
         const hiddenCategories = game.settings.get(MODULE_ID, "hiddenCategories");
         const customCompendiums = game.settings.get(MODULE_ID, "customCompendiums") || [];
         const priceOverrides = game.settings.get(MODULE_ID, "priceOverrides") || {};
-        const saleDiscount = game.settings.get(MODULE_ID, "saleDiscount") || 10;
+        const saleDiscount = game.settings.get(MODULE_ID, "saleDiscount");
         const saleItems = game.settings.get(MODULE_ID, "saleItems") || {};
         const hiddenItems = game.settings.get(MODULE_ID, "hiddenItems") || {};
         const blockedSaleItems = game.settings.get(MODULE_ID, "blockedSaleItems") || {};

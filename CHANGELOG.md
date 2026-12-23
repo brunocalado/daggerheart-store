@@ -24,6 +24,7 @@
 - [Fixed] Deleting the Party Actor no longer logs a permission error on the players' clients.
 - [Fixed] Unidentified items (Daggerheart: Unidentified) no longer show players their real name, stats, tier or sheet in the purchase card, the comparison, the sell tabs, the negotiation dialog and the store lists.
 - [Fixed] The vendor image is now included when exporting the store configuration.
+- [Fixed] Setting the sale discount, the sell ratio, a relationship modifier or a stock default to 0 now works. Before, 0 was replaced by the default value.
 
 # 0.8.0
 

@@ -12,7 +12,9 @@ import {
     MODULE_ID, STANDARD_CATEGORIES, CATEGORY_ITEM_TYPE,
     EXCLUDED_SYSTEM_PACKS, CATEGORY_ICONS, VENDOR_RELATION_LEVELS
 } from "./store-constants.js";
-import { getPartyActor, getValidItemTypes, getItemTier, getOriginalName, showStoreDialog } from "./store-utils.js";
+import {
+    getPartyActor, getValidItemTypes, getItemTier, getOriginalName, parseWhole, showStoreDialog
+} from "./store-utils.js";
 import {
     getRelationMultiplier, getPresenceMultiplier,
     formatRelationBadge, formatPresenceBadge, formatTotalBadge
@@ -139,10 +141,10 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
         const stockCategoryDefaults = STANDARD_CATEGORIES.map(cat => ({
             key: cat.key,
             label: cat.label,
-            tier1: categoryDefaults[cat.key]?.tier1 || 10,
-            tier2: categoryDefaults[cat.key]?.tier2 || 5,
-            tier3: categoryDefaults[cat.key]?.tier3 || 3,
-            tier4: categoryDefaults[cat.key]?.tier4 || 1
+            tier1: categoryDefaults[cat.key]?.tier1 ?? 10,
+            tier2: categoryDefaults[cat.key]?.tier2 ?? 5,
+            tier3: categoryDefaults[cat.key]?.tier3 ?? 3,
+            tier4: categoryDefaults[cat.key]?.tier4 ?? 1
         }));
 
         // Vendor settings — loaded for the Vendor tab
@@ -482,7 +484,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
         relationSelects.forEach(select => {
             select.addEventListener("change", (e) => {
                 const actorId = e.target.dataset.actorId;
-                const level = parseInt(e.target.value) ?? 0;
+                const level = parseWhole(e.target.value);
                 const effectEl = html.querySelector(`.vendor-relation-effect[data-actor-id="${actorId}"]`);
                 if (!effectEl) return;
 
@@ -1010,11 +1012,11 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
 
         // Save relation level modifiers — neutral is always 0
         const relationLevels = {
-            "-2": parseInt(expanded.vendorRelationLevels?.["-2"]) || 25,
-            "-1": parseInt(expanded.vendorRelationLevels?.["-1"]) || 10,
+            "-2": parseWhole(expanded.vendorRelationLevels?.["-2"], 25),
+            "-1": parseWhole(expanded.vendorRelationLevels?.["-1"], 10),
             "0": 0,
-            "1":  parseInt(expanded.vendorRelationLevels?.["1"])  || 10,
-            "2":  parseInt(expanded.vendorRelationLevels?.["2"])  || 25
+            "1": parseWhole(expanded.vendorRelationLevels?.["1"], 10),
+            "2": parseWhole(expanded.vendorRelationLevels?.["2"], 25)
         };
         await game.settings.set(MODULE_ID, "vendorRelationLevels", relationLevels);
 
@@ -1022,7 +1024,7 @@ export class StoreConfig extends HandlebarsApplicationMixin(ApplicationV2) {
         const savedRelationships = {};
         if (expanded.vendorRelationships) {
             for (const [actorId, level] of Object.entries(expanded.vendorRelationships)) {
-                const numLevel = parseInt(level) ?? 0;
+                const numLevel = parseWhole(level);
                 if (!game.actors.get(actorId)) continue;
                 if (numLevel !== 0) savedRelationships[actorId] = numLevel;
             }
